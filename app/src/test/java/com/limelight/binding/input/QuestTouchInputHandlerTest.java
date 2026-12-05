@@ -66,11 +66,19 @@ public class QuestTouchInputHandlerTest {
 
     @Test
     public void stickScrollMapsToHighResolutionWheel() {
-        MotionEvent event = scrollEvent(0.3f, -0.2f);
+        MotionEvent event = scrollEvent(0.3f, -0.2f, -1);
 
         assertTrue(handler.handleMotionEvent(event));
         assertEquals(36, sink.lastVScroll);
         assertEquals(-24, sink.lastHScroll);
+    }
+
+    @Test
+    public void physicalMouseScrollIsNotConsumed() {
+        MotionEvent event = scrollEvent(1f, 0f, 4);
+
+        assertFalse(handler.handleMotionEvent(event));
+        assertEquals(0, sink.lastVScroll);
     }
 
     @Test
@@ -97,6 +105,29 @@ public class QuestTouchInputHandlerTest {
 
         assertFalse(sink.leftDown);
         assertFalse(sink.middleDown);
+    }
+
+    @Test
+    public void cursorNormalizesStreamViewScreenOffset() {
+        View offsetView = new View(RuntimeEnvironment.getApplication()) {
+            @Override
+            public void getLocationOnScreen(int[] outLocation) {
+                outLocation[0] = 81;
+                outLocation[1] = 0;
+            }
+        };
+        offsetView.layout(0, 0, 1438, 1080);
+
+        RecordingSink offsetSink = new RecordingSink();
+        QuestTouchInputHandler offsetHandler = new QuestTouchInputHandler(offsetSink, offsetView);
+
+        MotionEvent event = pointerEvent(MotionEvent.ACTION_HOVER_MOVE, 1, 0,
+                InputDevice.SOURCE_TOUCHSCREEN, 0, 100f, 200f);
+
+        assertTrue(offsetHandler.handleMotionEvent(event));
+        assertEquals(19, offsetSink.lastX);
+        assertEquals(200, offsetSink.lastY);
+        assertEquals(1438, offsetSink.lastWidth);
     }
 
     @Test
@@ -131,7 +162,7 @@ public class QuestTouchInputHandlerTest {
                 0, buttonState, 1f, 1f, DEVICE_ID, 0, source, 0x01000000);
     }
 
-    private static MotionEvent scrollEvent(float vertical, float horizontal) {
+    private static MotionEvent scrollEvent(float vertical, float horizontal, int deviceId) {
         MotionEvent.PointerProperties properties = new MotionEvent.PointerProperties();
         properties.id = 0;
         properties.toolType = MotionEvent.TOOL_TYPE_UNKNOWN;
@@ -143,7 +174,7 @@ public class QuestTouchInputHandlerTest {
         return MotionEvent.obtain(0, 0, MotionEvent.ACTION_SCROLL, 1,
                 new MotionEvent.PointerProperties[]{properties},
                 new MotionEvent.PointerCoords[]{coords},
-                0, 0, 1f, 1f, -1, 0, 0x2, 0x01000000);
+                0, 0, 1f, 1f, deviceId, 0, 0x2, 0x01000000);
     }
 
     private static class RecordingSink implements QuestTouchInputHandler.MouseSink {

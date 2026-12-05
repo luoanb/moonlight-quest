@@ -37,7 +37,7 @@
 - `handleMotionEvent(event: MotionEvent) -> boolean`
 - `releaseAll() -> void`
 
-- 输入条件：指针事件须满足 `getDevice() == null`、`getDeviceId() > 0`、`SOURCE_TOUCHSCREEN`、`TOOL_TYPE_FINGER`；滚动事件须满足 `getDevice() == null` 且动作为 `ACTION_SCROLL`。
+- 输入条件：指针事件须满足 `getDevice() == null`、`getDeviceId() > 0`、`SOURCE_TOUCHSCREEN`、`TOOL_TYPE_FINGER`；滚动事件须满足 `getDeviceId() == -1` 且动作为 `ACTION_SCROLL`。
 - 输出语义：返回 `true` 表示事件已被消费；返回 `false` 表示不属于 Quest 注入输入，调用方继续原路径。
 - 释放语义：`releaseAll()` 幂等，释放全部已按下按键并清空设备状态。
 
@@ -71,8 +71,9 @@
 
 ## 整体保证
 
-- 只消费 `InputDevice` 为空的注入事件；真实设备事件返回 `false`，原输入路径不变。
+- 只消费注入指针（无设备）与 `dev=-1` 的滚动事件；真实设备事件返回 `false`，原输入路径不变。
 - 同一按键不重复下发按下；每个按下都有对应抬起，`releaseAll()` 后不残留按键。
+- 光标位置使用屏幕原始坐标减去串流视图屏幕原点，hover 与按下共享同一坐标空间。
 - 光标位置限制在串流视图范围内；视图宽高无效时不发送位置。
 - 主触点按下立即发送左键按下，不经过长按转右键或点击延迟。
 - 第二触点按下/抬起映射为中键按下/抬起，不改变左键状态。

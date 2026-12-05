@@ -115,12 +115,13 @@
 - 已批准实施计划：按 BIN-002 输入 003 的“落地实现”指令；只改上述两个文件。
 - 实际变更：
   - 新增 `QuestTouchInputHandler`：识别无设备注入事件，映射 hover、左键、中键、滚轮；维护按设备按键状态并提供 `releaseAll()`。
-  - 新增 `QuestTouchInputHandlerTest`：覆盖 hover、扳机拖拽、滚轮、握把中键、释放与非 Quest 事件。
-  - `Game`：在通用触摸路径前优先分发 Quest 注入事件；虚拟控制器配置模式除外；抓取结束与销毁时释放按键。
+  - 新增 `QuestTouchInputHandlerTest`：覆盖 hover、拖拽、滚轮、中键、释放、坐标偏移与非 Quest 事件。
+  - `Game`：优先分发 Quest 注入事件（配置模式除外）；抓取结束与销毁时释放按键。
+  - 修复：坐标跳变；滚轮识别改为 `dev=-1`。
 - 项目原生检查：
   - `JAVA_HOME=/home/lab/android-dev/jdk17 ./gradlew :app:assembleNonRootDebug`：通过，APK 已产出。
   - `:app:lintNonRootDebug`：通过。
-  - `:app:testNonRootDebugUnitTest`：通过，`InputLoggerTest` 10/10、`QuestTouchInputHandlerTest` 6/6。
+  - `:app:testNonRootDebugUnitTest`：通过，`InputLoggerTest` 10/10、`QuestTouchInputHandlerTest` 8/8。
 - 真机冒烟：APK 已安装到 Quest 3（`2G97C5ZJ3D01WJ`）并启动 `com.limelight.debug`，进程存活，无 `AndroidRuntime` 崩溃；未做手柄交互复验。
 - 指标检测：不适用——现有指标适配器只覆盖 JavaScript，无 Java/Android 适配器。
 - 契约一致性：逐文件核对通过；`Game` 仅新增分发与释放，未改变既有键盘、手柄、鼠标路径；新处理器只消费无设备事件。

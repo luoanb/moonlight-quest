@@ -121,9 +121,9 @@ public class QuestTouchInputHandler {
     }
 
     private boolean handleScroll(MotionEvent event) {
-        // A real mouse or touchpad always has an InputDevice. Only the
-        // vrshell-injected scroll stream has none.
-        if (event.getDevice() != null) {
+        // vrshell injects scroll with the shared virtual device id -1. A real
+        // mouse or touchpad scroll carries its own positive device id.
+        if (event.getDeviceId() != -1) {
             return false;
         }
 
@@ -162,8 +162,13 @@ public class QuestTouchInputHandler {
             return;
         }
 
-        int x = Math.round(event.getX());
-        int y = Math.round(event.getY());
+        // Hover and touch events can arrive through different dispatch paths and
+        // therefore use different coordinate spaces. Raw coordinates are always
+        // screen-based, so normalize them against the stream view's screen origin.
+        int[] location = new int[2];
+        streamView.getLocationOnScreen(location);
+        int x = Math.round(event.getRawX() - location[0]);
+        int y = Math.round(event.getRawY() - location[1]);
         x = Math.max(0, Math.min(x, width));
         y = Math.max(0, Math.min(y, height));
 
