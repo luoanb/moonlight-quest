@@ -79,6 +79,7 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.ImageButton;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -111,6 +112,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private static final int STYLUS_UP_DEAD_ZONE_RADIUS = 50;
 
     private static final int THREE_FINGER_TAP_THRESHOLD = 300;
+
+    private static final KeyCharacterMap VIRTUAL_KEYBOARD_MAP =
+            KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD);
 
     private ControllerHandler controllerHandler;
     private KeyboardTranslator keyboardTranslator;
@@ -153,6 +157,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private TextView notificationOverlayView;
     private int requestedNotificationOverlayVisibility = View.GONE;
     private TextView performanceOverlayView;
+    private ImageButton keyboardToggleButton;
 
     private MediaCodecDecoderRenderer decoderRenderer;
     private boolean reportedCrash;
@@ -278,6 +283,19 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         notificationOverlayView = findViewById(R.id.notificationOverlay);
 
         performanceOverlayView = findViewById(R.id.performanceOverlay);
+
+        // Quest users have no reachable gesture for the soft keyboard, so expose a
+        // persistent on-screen toggle at the right edge of the stream.
+        keyboardToggleButton = findViewById(R.id.keyboardToggleButton);
+        if (isQuestDevice()) {
+            keyboardToggleButton.setVisibility(View.VISIBLE);
+            keyboardToggleButton.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    toggleKeyboard();
+                }
+            });
+        }
 
         inputCaptureProvider = InputCaptureManager.getInputCaptureProvider(this, this);
 
@@ -630,6 +648,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
                 performanceOverlayView.setVisibility(View.GONE);
                 notificationOverlayView.setVisibility(View.GONE);
+                if (keyboardToggleButton != null) {
+                    keyboardToggleButton.setVisibility(View.GONE);
+                }
 
                 // Disable sensors while in PiP mode
                 controllerHandler.disableSensors();
@@ -651,6 +672,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 }
 
                 notificationOverlayView.setVisibility(requestedNotificationOverlayVisibility);
+
+                if (keyboardToggleButton != null) {
+                    keyboardToggleButton.setVisibility(isQuestDevice() ? View.VISIBLE : View.GONE);
+                }
 
                 // Enable sensors again after exiting PiP
                 controllerHandler.enableSensors();
@@ -1256,6 +1281,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             return false;
         }
 
+        return isQuestDevice();
+    }
+
+    private static boolean isQuestDevice() {
         return "Oculus".equalsIgnoreCase(Build.MANUFACTURER);
     }
 
@@ -1647,8 +1676,104 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     @Override
     public void toggleKeyboard() {
         LimeLog.info("Toggling keyboard overlay");
+        if (streamView == null) {
+            return;
+        }
+
+        // Make sure the stream view keeps input focus before summoning the IME.
+        streamView.requestFocus();
         InputMethodManager inputManager = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+
+        // Use the global toggle rather than isActive(view): an input connection
+        // stays active while the IME is hidden, so isActive() cannot tell us
+        // whether the keyboard is currently visible.
         inputManager.toggleSoftInput(0, 0);
+    }
+
+    @Override
+    public boolean handleTextInput(String text) {
+        if (text == null || text.isEmpty() || conn == null || !grabbedInput) {
+            return false;
+        }
+
+        if (prefConfig.softKeyboardTextMode) {
+            // Send the finished text directly. This bypasses the host input
+            // method, so its candidate window will not appear.
+            conn.sendUtf8Text(text);
+            return true;
+        }
+
+        return sendTextAsKeyEvents(text);
+    }
+
+    private boolean sendTextAsKeyEvents(String text) {
+        boolean sentAny = false;
+
+        for (int i = 0; i < text.length(); i++) {
+            char character = text.charAt(i);
+            KeyEvent[] events = VIRTUAL_KEYBOARD_MAP.getEvents(new char[] { character });
+
+            if (events == null) {
+                // The character cannot be produced by the host layout (for
+                // example, text committed by a Chinese headset keyboard).
+                // Fall back to sending the character directly.
+                conn.sendUtf8Text(String.valueOf(character));
+                sentAny = true;
+                continue;
+            }
+
+            for (KeyEvent event : events) {
+                short translated = keyboardTranslator.translate(event.getKeyCode(), -1);
+                if (translated == 0) {
+                    continue;
+                }
+
+                conn.sendKeyboardInput(translated,
+                        event.getAction() == KeyEvent.ACTION_DOWN ? KeyboardPacket.KEY_DOWN : KeyboardPacket.KEY_UP,
+                        applyKeySpecificModifiers(event.getKeyCode(), getModifiersFromMetaState(event.getMetaState())),
+                        (byte)0);
+                sentAny = true;
+            }
+        }
+
+        return sentAny;
+    }
+
+    private static byte getModifiersFromMetaState(int metaState) {
+        int modifiers = 0;
+
+        if ((metaState & KeyEvent.META_SHIFT_ON) != 0) {
+            modifiers |= KeyboardPacket.MODIFIER_SHIFT;
+        }
+        if ((metaState & KeyEvent.META_CTRL_ON) != 0) {
+            modifiers |= KeyboardPacket.MODIFIER_CTRL;
+        }
+        if ((metaState & KeyEvent.META_ALT_ON) != 0) {
+            modifiers |= KeyboardPacket.MODIFIER_ALT;
+        }
+
+        return (byte) modifiers;
+    }
+
+    @Override
+    public boolean handleTextKey(int androidKeyCode, boolean down) {
+        if (conn == null || !grabbedInput) {
+            return false;
+        }
+
+        if (handleSpecialKeys(androidKeyCode, down)) {
+            return true;
+        }
+
+        short translated = keyboardTranslator.translate(androidKeyCode, -1);
+        if (translated == 0) {
+            return false;
+        }
+
+        conn.sendKeyboardInput(translated,
+                down ? KeyboardPacket.KEY_DOWN : KeyboardPacket.KEY_UP,
+                getModifierState(androidKeyCode), (byte)0);
+        return true;
     }
 
     private byte getLiTouchTypeFromEvent(MotionEvent event) {

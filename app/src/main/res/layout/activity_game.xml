@@ -36,6 +36,23 @@
         android:preferKeepClear="true"
         android:visibility="gone" />
 
+    <ImageButton
+        android:id="@+id/keyboardToggleButton"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_gravity="right|center_vertical"
+        android:layout_marginRight="8dp"
+        android:layout_marginEnd="8dp"
+        android:background="#80000000"
+        android:contentDescription="@string/keyboard_toggle"
+        android:focusable="false"
+        android:focusableInTouchMode="false"
+        android:padding="12dp"
+        android:preferKeepClear="true"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_keyboard"
+        android:visibility="gone" />
+
     <TextView
         android:id="@+id/notificationOverlay"
         android:layout_width="wrap_content"
