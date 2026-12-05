@@ -6,6 +6,7 @@ import com.limelight.binding.audio.AndroidAudioRenderer;
 import com.limelight.binding.input.ControllerHandler;
 import com.limelight.binding.input.InputLogger;
 import com.limelight.binding.input.KeyboardTranslator;
+import com.limelight.binding.input.QuestTouchInputHandler;
 import com.limelight.binding.input.capture.InputCaptureManager;
 import com.limelight.binding.input.capture.InputCaptureProvider;
 import com.limelight.binding.input.touch.AbsoluteTouchContext;
@@ -112,6 +113,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     private ControllerHandler controllerHandler;
     private KeyboardTranslator keyboardTranslator;
+    private QuestTouchInputHandler questTouchInputHandler;
     private VirtualController virtualController;
 
     private PreferenceConfiguration prefConfig;
@@ -488,6 +490,32 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 httpsPort, uniqueId, config,
                 PlatformBinding.getCryptoProvider(this), serverCert);
         controllerHandler = new ControllerHandler(this, conn, this, prefConfig);
+        questTouchInputHandler = new QuestTouchInputHandler(new QuestTouchInputHandler.MouseSink() {
+            @Override
+            public void sendMousePosition(short x, short y, short referenceWidth, short referenceHeight) {
+                conn.sendMousePosition(x, y, referenceWidth, referenceHeight);
+            }
+
+            @Override
+            public void sendMouseButtonDown(byte button) {
+                conn.sendMouseButtonDown(button);
+            }
+
+            @Override
+            public void sendMouseButtonUp(byte button) {
+                conn.sendMouseButtonUp(button);
+            }
+
+            @Override
+            public void sendMouseHighResScroll(short amount) {
+                conn.sendMouseHighResScroll(amount);
+            }
+
+            @Override
+            public void sendMouseHighResHScroll(short amount) {
+                conn.sendMouseHighResHScroll(amount);
+            }
+        }, streamView);
         keyboardTranslator = new KeyboardTranslator();
 
         InputManager inputManager = (InputManager) getSystemService(Context.INPUT_SERVICE);
@@ -1040,6 +1068,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         if (controllerHandler != null) {
             controllerHandler.destroy();
         }
+        if (questTouchInputHandler != null) {
+            questTouchInputHandler.releaseAll();
+        }
         if (keyboardTranslator != null) {
             InputManager inputManager = (InputManager) getSystemService(Context.INPUT_SERVICE);
             inputManager.unregisterInputDeviceListener(keyboardTranslator);
@@ -1161,6 +1192,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         }
         else {
             inputCaptureProvider.disableCapture();
+
+            // Do not leave any Quest-injected mouse button held on the host
+            if (questTouchInputHandler != null) {
+                questTouchInputHandler.releaseAll();
+            }
         }
 
         // Grab/ungrab system keyboard shortcuts
@@ -1823,6 +1859,16 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         // Pass through mouse/touch/joystick input if we're not grabbing
         if (!grabbedInput) {
             return false;
+        }
+
+        // Quest injects pointer, click and scroll events without an InputDevice.
+        // Handle them before the generic touch path so they behave like a mouse.
+        if (questTouchInputHandler != null &&
+                !(virtualController != null &&
+                        (virtualController.getControllerMode() == VirtualController.ControllerMode.MoveButtons ||
+                         virtualController.getControllerMode() == VirtualController.ControllerMode.ResizeButtons)) &&
+                questTouchInputHandler.handleMotionEvent(event)) {
+            return true;
         }
 
         int eventSource = event.getSource();

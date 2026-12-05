@@ -1,11 +1,13 @@
 # ITR-20261205-001 Moonlight Quest 客户端
 
+> 迁移说明：本文已停止追加（篇幅超出 5000 字约束）；交互映射另见 [ITR-20261205-002](ITR-20261205-002-MoonlightQuest输入映射.md)，输入链路证据见 [证据附件](ITR-20261205-001-输入链路验证证据.md)。
+
 > 文档状态：待确认
-> 迭代状态：代码交付
+> 迭代状态：头脑风暴
 > 上位依据：《产品迭代规则》及[愿景](../product/愿景.md)
 > 适用范围：Moonlight Quest 客户端（独立产品）的首次产品变化：Quest 手柄鼠标兼容，后续再扩展协议/传输能力
 > 下位产物：产品设计调整、文件级代码契约、实现、测试与验收结果
-> 原始输入：[`BIN-20261205-001-MoonlightQuest客户端.md`](../inputs/BIN-20261205-001-MoonlightQuest客户端.md) · 输入 001–034
+> 原始输入：[`BIN-20261205-001-MoonlightQuest客户端.md`](../inputs/BIN-20261205-001-MoonlightQuest客户端.md) · 输入 001–035
 
 ## 一、头脑风暴
 
@@ -314,6 +316,7 @@
 - 本次：`InputLogger` motion 字段扩展与 `Game` 分发级入口契约已确认（2026-12-05，BIN 输入 024）
 - 本次：`tests/input-probe/main.c` 契约已确认（2026-12-05，BIN 输入 032）
 - 本次：`tests/input-probe/sunshine_client.py`、`xi_observer.c`、`state_poller.c` 契约已确认（2026-12-05，BIN 输入 033）
+- 本次：B 剩余端到端项采用设备级 evdev 采集闭合，读取 `libvirtualhid` 的 Keyboard/Mouse/Mouse (Absolute) 设备（2026-12-05，BIN 输入 035）
 
 ## 四、代码交付
 
@@ -405,3 +408,4 @@ gcc -O2 -DNDEBUG -DHAS_SOCKLEN_T -DENET_BUILDING_LIB \
 | 2026-12-05 | 头脑风暴 | 产品设计 | 用户确认载体与范围（Gamepad 不纳入），要求先产品设计再契约（BIN 输入 029–030） |
 | 2026-12-05 | 产品设计 | 代码契约 | 用户确认产品设计并要求直接出契约（BIN 输入 031） |
 | 2026-12-05 | 代码契约 | 代码交付 | 用户确认单文件方案与契约，直接下达执行指令（BIN 输入 032） |
+| 2026-12-05 | 代码交付 | 头脑风暴 | 增量 2 验收完成，回到 B 端到端验证；用户选择设备级采集（BIN 输入 034–035） |
