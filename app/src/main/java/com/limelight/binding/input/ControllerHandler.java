@@ -231,11 +231,12 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
     @Override
     public void onInputDeviceAdded(int deviceId) {
-        // Nothing happening here yet
+        InputLogger.logDevice(InputLogger.DEVICE_ADDED, InputDevice.getDevice(deviceId));
     }
 
     @Override
     public void onInputDeviceRemoved(int deviceId) {
+        InputLogger.logDevice(InputLogger.DEVICE_REMOVED, InputDevice.getDevice(deviceId));
         InputDeviceContext context = inputDeviceContexts.get(deviceId);
         if (context != null) {
             LimeLog.info("Removed controller: "+context.name+" ("+deviceId+")");
@@ -253,6 +254,8 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         if (device == null) {
             return;
         }
+
+        InputLogger.logDevice(InputLogger.DEVICE_CHANGED, device);
 
         // If we don't have a context for this device, we don't need to update anything
         InputDeviceContext existingContext = inputDeviceContexts.get(deviceId);
@@ -1690,6 +1693,12 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     }
 
     public boolean tryHandleTouchpadEvent(MotionEvent event) {
+        boolean handled = tryHandleTouchpadEventInternal(event);
+        InputLogger.logMotionEvent(event, handled);
+        return handled;
+    }
+
+    private boolean tryHandleTouchpadEventInternal(MotionEvent event) {
         // Bail if this is not a touchpad or mouse event
         if (event.getSource() != InputDevice.SOURCE_TOUCHPAD &&
                 event.getSource() != InputDevice.SOURCE_MOUSE) {
@@ -1811,6 +1820,12 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     }
 
     public boolean handleMotionEvent(MotionEvent event) {
+        boolean handled = handleMotionEventInternal(event);
+        InputLogger.logMotionEvent(event, handled);
+        return handled;
+    }
+
+    private boolean handleMotionEventInternal(MotionEvent event) {
         InputDeviceContext context = getContextForEvent(event);
         if (context == null) {
             return true;
@@ -1861,6 +1876,8 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     private void sendEmulatedMouseMove(short x, short y) {
         Vector2d vector = convertRawStickAxisToPixelMovement(x, y);
         if (vector.getMagnitude() >= 1) {
+            InputLogger.logSendMouse(InputLogger.SEND_MOVE,
+                    (short)vector.getX(), (short)-vector.getY(), 0);
             conn.sendMouseMove((short)vector.getX(), (short)-vector.getY());
         }
     }
@@ -1868,6 +1885,8 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     private void sendEmulatedMouseScroll(short x, short y) {
         Vector2d vector = convertRawStickAxisToPixelMovement(x, y);
         if (vector.getMagnitude() >= 1) {
+            InputLogger.logSendMouse(InputLogger.SEND_SCROLL,
+                    (short)vector.getY(), (short)vector.getX(), 0);
             conn.sendMouseHighResScroll((short)vector.getY());
             conn.sendMouseHighResHScroll((short)vector.getX());
         }
@@ -2323,6 +2342,12 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     }
 
     public boolean handleButtonUp(KeyEvent event) {
+        boolean handled = handleButtonUpInternal(event);
+        InputLogger.logKeyEvent(event, handled);
+        return handled;
+    }
+
+    private boolean handleButtonUpInternal(KeyEvent event) {
         InputDeviceContext context = getContextForEvent(event);
         if (context == null) {
             return true;
@@ -2560,6 +2585,12 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     }
 
     public boolean handleButtonDown(KeyEvent event) {
+        boolean handled = handleButtonDownInternal(event);
+        InputLogger.logKeyEvent(event, handled);
+        return handled;
+    }
+
+    private boolean handleButtonDownInternal(KeyEvent event) {
         InputDeviceContext context = getContextForEvent(event);
         if (context == null) {
             return true;
@@ -2918,6 +2949,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         public void toggleMouseEmulation() {
             mainThreadHandler.removeCallbacks(mouseEmulationRunnable);
             mouseEmulationActive = !mouseEmulationActive;
+            InputLogger.logMouseEmulation(mouseEmulationActive, controllerNumber);
             Toast.makeText(activityContext, "Mouse emulation is: " + (mouseEmulationActive ? "ON" : "OFF"), Toast.LENGTH_SHORT).show();
 
             if (mouseEmulationActive) {

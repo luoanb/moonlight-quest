@@ -4,6 +4,7 @@ package com.limelight;
 import com.limelight.binding.PlatformBinding;
 import com.limelight.binding.audio.AndroidAudioRenderer;
 import com.limelight.binding.input.ControllerHandler;
+import com.limelight.binding.input.InputLogger;
 import com.limelight.binding.input.KeyboardTranslator;
 import com.limelight.binding.input.capture.InputCaptureManager;
 import com.limelight.binding.input.capture.InputCaptureProvider;
@@ -1320,12 +1321,36 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        InputLogger.logDispatch(InputLogger.ENTRY_KEY, event);
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        InputLogger.logDispatch(InputLogger.ENTRY_MOTION, event);
+        return super.dispatchGenericMotionEvent(event);
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        InputLogger.logDispatch(InputLogger.ENTRY_MOTION, event);
+        return super.dispatchTouchEvent(event);
+    }
+
+    @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         return handleKeyDown(event) || super.onKeyDown(keyCode, event);
     }
 
     @Override
     public boolean handleKeyDown(KeyEvent event) {
+        boolean handled = handleKeyDownInternal(event);
+        InputLogger.logEntry(InputLogger.ENTRY_KEY, event, handled);
+        return handled;
+    }
+
+    private boolean handleKeyDownInternal(KeyEvent event) {
         // Pass-through virtual navigation keys
         if ((event.getFlags() & KeyEvent.FLAG_VIRTUAL_HARD_KEY) != 0) {
             return false;
@@ -1408,6 +1433,12 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     public boolean handleKeyUp(KeyEvent event) {
+        boolean handled = handleKeyUpInternal(event);
+        InputLogger.logEntry(InputLogger.ENTRY_KEY, event, handled);
+        return handled;
+    }
+
+    private boolean handleKeyUpInternal(KeyEvent event) {
         // Pass-through virtual navigation keys
         if ((event.getFlags() & KeyEvent.FLAG_VIRTUAL_HARD_KEY) != 0) {
             return false;
@@ -1783,6 +1814,12 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     // Returns true if the event was consumed
     // NB: View is only present if called from a view callback
     private boolean handleMotionEvent(View view, MotionEvent event) {
+        boolean handled = handleMotionEventInternal(view, event);
+        InputLogger.logEntry(InputLogger.ENTRY_MOTION, event, handled);
+        return handled;
+    }
+
+    private boolean handleMotionEventInternal(View view, MotionEvent event) {
         // Pass through mouse/touch/joystick input if we're not grabbing
         if (!grabbedInput) {
             return false;
@@ -1834,6 +1871,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     changedButtons = buttonState ^ lastButtonState;
                 }
 
+                if (changedButtons != 0) {
+                    InputLogger.logSendMouse(InputLogger.SEND_BUTTON, buttonState, changedButtons, 0);
+                }
+
                 // Ignore mouse input if we're not capturing from our input source
                 if (!inputCaptureProvider.isCapturingActive()) {
                     // We return true here because otherwise the events may end up causing
@@ -1850,6 +1891,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     short deltaY = (short)inputCaptureProvider.getRelativeAxisY(event);
 
                     if (deltaX != 0 || deltaY != 0) {
+                        InputLogger.logSendMouse(InputLogger.SEND_MOVE, deltaX, deltaY, 0);
                         if (prefConfig.absoluteMouseMode) {
                             // NB: view may be null, but we can unconditionally use streamView because we don't need to adjust
                             // relative axis deltas for the position of the streamView within the parent's coordinate system.
@@ -1880,6 +1922,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
                             // Touchpads must be smaller than (65535, 65535)
                             if (xMax <= Short.MAX_VALUE && yMax <= Short.MAX_VALUE) {
+                                InputLogger.logSendMouse(InputLogger.SEND_POSITION,
+                                        (int)event.getX(), (int)event.getY(), xMax);
                                 conn.sendMousePosition((short)event.getX(), (short)event.getY(),
                                                        (short)xMax, (short)yMax);
                             }
@@ -1897,6 +1941,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
                 if (event.getActionMasked() == MotionEvent.ACTION_SCROLL) {
                     // Send the vertical scroll packet
+                    InputLogger.logSendMouse(InputLogger.SEND_SCROLL,
+                            (int)(event.getAxisValue(MotionEvent.AXIS_VSCROLL) * 120),
+                            (int)(event.getAxisValue(MotionEvent.AXIS_HSCROLL) * 120), 0);
                     conn.sendMouseHighResScroll((short)(event.getAxisValue(MotionEvent.AXIS_VSCROLL) * 120));
                     conn.sendMouseHighResHScroll((short)(event.getAxisValue(MotionEvent.AXIS_HSCROLL) * 120));
                 }
@@ -2188,6 +2235,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         eventX = Math.min(Math.max(eventX, 0), streamView.getWidth());
         eventY = Math.min(Math.max(eventY, 0), streamView.getHeight());
 
+        InputLogger.logSendMouse(InputLogger.SEND_POSITION, (int)eventX, (int)eventY, streamView.getWidth());
         conn.sendMousePosition((short)eventX, (short)eventY, (short)streamView.getWidth(), (short)streamView.getHeight());
     }
 
@@ -2579,6 +2627,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     public void mouseMove(int deltaX, int deltaY) {
+        InputLogger.logSendMouse(InputLogger.SEND_MOVE, deltaX, deltaY, 0);
         conn.sendMouseMove((short) deltaX, (short) deltaY);
     }
 
@@ -2609,20 +2658,24 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         }
 
         if (down) {
+            InputLogger.logSendMouse(InputLogger.SEND_BUTTON, buttonIndex, 1, 0);
             conn.sendMouseButtonDown(buttonIndex);
         }
         else {
+            InputLogger.logSendMouse(InputLogger.SEND_BUTTON, buttonIndex, 0, 0);
             conn.sendMouseButtonUp(buttonIndex);
         }
     }
 
     @Override
     public void mouseVScroll(byte amount) {
+        InputLogger.logSendMouse(InputLogger.SEND_SCROLL, amount, 0, 0);
         conn.sendMouseScroll(amount);
     }
 
     @Override
     public void mouseHScroll(byte amount) {
+        InputLogger.logSendMouse(InputLogger.SEND_SCROLL, 0, amount, 0);
         conn.sendMouseHScroll(amount);
     }
 
