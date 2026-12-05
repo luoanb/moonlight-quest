@@ -1,23 +1,23 @@
-# 串流界面 输入入口与鼠标下发（`Game.java`）代码契约
+# 串流界面 输入入口、鼠标下发与回前台重连（`Game.java`）代码契约
 
 > 文档状态：生效
 > 目标代码文件：`app/src/main/java/com/limelight/Game.java`
-> 所属产品能力：Quest 手柄输入处理与诊断
-> 上位依据：《代码契约规则》、[ITR-20261205-001](../../../../../../../iterations/ITR-20261205-001-MoonlightQuest客户端.md) 与 [ITR-20261205-002](../../../../../../../iterations/ITR-20261205-002-MoonlightQuest输入映射.md) 产品设计
-> 适用范围：串流界面对按键、运动与指针事件的入口分发，以及鼠标事件向主机的下发
+> 所属产品能力：Quest 手柄输入处理、串流会话恢复与诊断
+> 上位依据：《代码契约规则》、[ITR-20261205-001](../../../../../../../iterations/ITR-20261205-001-MoonlightQuest客户端.md)、[ITR-20261205-002](../../../../../../../iterations/ITR-20261205-002-MoonlightQuest输入映射.md) 与 [ITR-20261205-003](../../../../../../../iterations/ITR-20261205-003-串流回前台自动重连.md) 产品设计
+> 适用范围：串流界面的输入入口与鼠标下发，以及 Quest 停止/恢复时的会话自动重连
 > 下位产物：对应实现代码、测试及契约一致性检查结果
-> 变更依据：[`BIN-20261205-001-MoonlightQuest客户端.md`](../../../../../../../inputs/BIN-20261205-001-MoonlightQuest客户端.md) · 输入 009–023；[`BIN-20261205-002-MoonlightQuest输入映射.md`](../../../../../../../inputs/BIN-20261205-002-MoonlightQuest输入映射.md) · 输入 003
+> 变更依据：[`BIN-20261205-001-MoonlightQuest客户端.md`](../../../../../../../inputs/BIN-20261205-001-MoonlightQuest客户端.md) · 输入 009–023；[`BIN-20261205-002-MoonlightQuest输入映射.md`](../../../../../../../inputs/BIN-20261205-002-MoonlightQuest输入映射.md) · 输入 003；[`BIN-20261205-003-串流自动重连.md`](../../../../../../../inputs/BIN-20261205-003-串流自动重连.md) · 输入 003
 
 ## 文件定位
 
-- 文件角色：串流界面的主 Activity，同时是输入入口与鼠标下发点。
+- 文件角色：串流界面的主 Activity，同时是输入入口、鼠标下发点与串流恢复入口。
 - 所属组件：Android 客户端串流界面。
 - 核心对象：Android `KeyEvent`、`MotionEvent`，以及发往主机的鼠标移动、按键、滚轮与位置事件。
 - 协作对象：`ControllerHandler`（手柄事件处理）、`QuestTouchInputHandler`（Quest 注入指针映射）、`InputLogger`（诊断日志）、`NvConnection`（事件发送）。
 
 ## 作用
 
-接收系统交付给串流界面的按键、运动与指针事件，按 Quest 指针、手柄、键盘与鼠标路径分发，并把鼠标动作下发到主机；在 debug 构建中记录入口事件与下发动作，供定位 Quest 输入链路问题。
+接收系统交付给串流界面的按键、运动与指针事件，按 Quest 指针、手柄、键盘与鼠标路径分发，并把鼠标动作下发到主机；在 Quest 因摘戴头显或切后台而停止时保留重连意图，回到界面后自动重建并连接原主机；在 debug 构建中记录入口事件与下发动作，供定位 Quest 输入链路问题。
 
 ## 职责边界
 
@@ -29,6 +29,9 @@
 - `onCapturedPointer` 已通过 `handleMotionEvent` 记录 `entry` 行，不重复新增入口。
 - 保持非 Quest 事件与虚拟控制器配置模式的原分发顺序与返回值语义。
 - 在鼠标移动、按键、滚轮与位置下发处记录实际发送值。
+- 在 Quest 上区分用户主动退出与系统导致的停止；前者正常结束，后者保留一次重连意图。
+- 在回到前台时消费重连意图，重建 Activity 以复用原 Intent 参数重新连接。
+- 在 `singleTask` 复用时用新的串流 Intent 替换旧参数，避免沿用上一次主机或应用。
 
 不负责：
 - 手柄按键语义与轴映射，这些由 `ControllerHandler` 负责。
@@ -47,6 +50,10 @@
 - `mouseButtonEvent(buttonId: int, down: boolean) -> void`
 - `mouseVScroll(amount: byte) -> void`
 - `mouseHScroll(amount: byte) -> void`
+- `onStop() -> void`：用户主动退出时按原逻辑结束；Quest 非主动停止时结束连接、保留一次重连意图且不结束 Activity。
+- `onStart() -> void`：存在重连意图时清除并触发 Activity 重建。
+- `onNewIntent(intent: Intent) -> void`：`singleTask` 复用时更新当前 Intent；若界面已获得焦点则重建，否则留给 `onStart()` 重建。
+- `shouldAutoReconnect() -> boolean`：判断是否满足 Quest、非 finishing、非配置变更、非重连重建中、非画中画、曾连接成功且未显示失败等条件。
 
 - 输出语义：布尔返回值表示事件是否被串流界面消费；`false` 允许上层继续处理。
 - 下发语义：鼠标操作发送到当前 `NvConnection`；未连接时行为保持现状。
@@ -82,6 +89,12 @@
 
 目标方保证只在对应契约定义，本契约只引用，不复制。
 
+## 运行约束
+
+- `Game` 的 `AndroidManifest.xml` 配置不得声明 `android:noHistory="true"`；否则 Activity 一旦停止即被系统 finish，`onStart()` 重连路径不可用。
+- 保留 `android:excludeFromRecents="true"`，避免串流界面进入最近任务。
+- 用户主动退出仍通过 `finish()` 结束；非主动停止才保留 Activity。
+
 ## 整体保证
 
 - 开启或关闭日志不改变任一输入操作的返回值、分发顺序或下发内容。
@@ -93,3 +106,9 @@
 - 4 个入口共用同一套日志字段，不得各自裁剪。
 - 下发日志与真实发送的鼠标动作一一对应，不记录未发送的动作。
 - release 构建不产生 `MQInput` 日志。
+- 只有 Quest（`Build.MANUFACTURER=Oculus`）、非用户主动退出、非配置变更、非重连重建中、非画中画且曾连接成功时，才保留重连意图。
+- 重连意图只消费一次；用户主动退出、连接失败提示或非 Quest 设备不得触发自动重连。
+- 自动重连复用原 Intent 的 host、端口、appId、证书与 uniqueId，不修改这些参数。
+- 自动重连与重建期间的停止不显示延迟 Toast、不重置墓碑计数，也不取消重建。
+- 重建后的连接失败按原有失败路径结束，不因自动重连产生循环。
+- `singleTask` 复用收到新 Intent 时，后续重连使用新 Intent 的主机、端口、appId、证书与 uniqueId，不残留旧参数。

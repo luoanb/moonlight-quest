@@ -63,6 +63,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.util.Rational;
+import android.util.Log;
 import android.view.Display;
 import android.view.InputDevice;
 import android.view.KeyCharacterMap;
@@ -127,6 +128,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private boolean autoEnterPip = false;
     private boolean surfaceCreated = false;
     private boolean attemptedConnection = false;
+    private boolean streamConnectedSinceStart = false;
+    private boolean reconnectOnStart = false;
+    private boolean recreatingForReconnect = false;
     private int suppressPipRefCount = 0;
     private String pcName;
     private String appName;
@@ -1108,7 +1112,58 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+
+        if (intent == null) {
+            return;
+        }
+
+        // singleTask reuses this instance, so a new stream launch must replace
+        // the previous Intent before the next reconnect rebuilds the activity.
+        setIntent(intent);
+
+        if (isFinishing()) {
+            return;
+        }
+
+        reconnectOnStart = true;
+        if (hasWindowFocus()) {
+            reconnectOnStart = false;
+            recreatingForReconnect = true;
+            recreate();
+        }
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+
+        if (reconnectOnStart) {
+            reconnectOnStart = false;
+            recreatingForReconnect = true;
+            if (BuildConfig.DEBUG) {
+                Log.i("MQReconnect", "recreate for reconnect");
+            }
+            recreate();
+        }
+    }
+
+    @Override
     protected void onStop() {
+        boolean autoReconnect = shouldAutoReconnect();
+        boolean suppressStopUi = autoReconnect || recreatingForReconnect;
+
+        if (BuildConfig.DEBUG) {
+            Log.i("MQReconnect", "onStop auto=" + autoReconnect
+                    + " finishing=" + isFinishing()
+                    + " changingConfig=" + isChangingConfigurations()
+                    + " connectedOnce=" + streamConnectedSinceStart
+                    + " failureShown=" + displayedFailureDialog
+                    + " recreating=" + recreatingForReconnect
+                    + " manufacturer=" + Build.MANUFACTURER);
+        }
+
         super.onStop();
 
         SpinnerDialog.closeDialogs(this);
@@ -1124,7 +1179,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             displayedFailureDialog = true;
             stopConnection();
 
-            if (prefConfig.enableLatencyToast) {
+            if (!suppressStopUi && prefConfig.enableLatencyToast) {
                 int averageEndToEndLat = decoderRenderer.getAverageEndToEndLatency();
                 int averageDecoderLat = decoderRenderer.getAverageDecoderLatency();
                 String message = null;
@@ -1168,7 +1223,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             }
 
             // Clear the tombstone count if we terminated normally
-            if (!reportedCrash && tombstonePrefs.getInt("CrashCount", 0) != 0) {
+            if (!suppressStopUi && !reportedCrash && tombstonePrefs.getInt("CrashCount", 0) != 0) {
                 tombstonePrefs.edit()
                         .putInt("CrashCount", 0)
                         .putInt("LastNotifiedCrashCount", 0)
@@ -1176,7 +1231,32 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             }
         }
 
-        finish();
+        if (autoReconnect) {
+            // Quest may stop us when the headset is removed. Keep the activity
+            // alive so onStart() can rebuild it and reconnect with the same Intent.
+            reconnectOnStart = true;
+            if (BuildConfig.DEBUG) {
+                Log.i("MQReconnect", "reconnect armed");
+            }
+        }
+        else if (!recreatingForReconnect) {
+            // Do not finish during the stop caused by recreate(), or the pending
+            // recreation would be cancelled.
+            finish();
+        }
+    }
+
+    private boolean shouldAutoReconnect() {
+        if (isFinishing() || isChangingConfigurations() || recreatingForReconnect ||
+                !streamConnectedSinceStart || displayedFailureDialog) {
+            return false;
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode()) {
+            return false;
+        }
+
+        return "Oculus".equalsIgnoreCase(Build.MANUFACTURER);
     }
 
     private void setInputGrabState(boolean grab) {
@@ -2507,6 +2587,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
                 connected = true;
                 connecting = false;
+                streamConnectedSinceStart = true;
                 updatePipAutoEnter();
 
                 // Hide the mouse cursor now after a short delay.
