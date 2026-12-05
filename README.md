@@ -1,5 +1,7 @@
 # Moonlight Quest
 
+English | [简体中文](./README.zh-CN.md)
+
 A Quest-focused fork of [Moonlight Android](https://github.com/moonlight-stream/moonlight-android), based on Moonlight 12.2.1. It keeps the upstream streaming stack and adds input and lifecycle support for Meta Quest headsets.
 
 > This is an unofficial fork and is not affiliated with or endorsed by Moonlight Stream or Meta. It is distributed under the same GPLv3 license as upstream.
