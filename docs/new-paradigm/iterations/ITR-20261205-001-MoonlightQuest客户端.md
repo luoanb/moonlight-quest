@@ -5,7 +5,7 @@
 > 上位依据：《产品迭代规则》及[愿景](../product/愿景.md)
 > 适用范围：Moonlight Quest 客户端（独立产品）的首次产品变化：Quest 手柄鼠标兼容，后续再扩展协议/传输能力
 > 下位产物：产品设计调整、文件级代码契约、实现、测试与验收结果
-> 原始输入：[`BIN-20261205-001-MoonlightQuest客户端.md`](../inputs/BIN-20261205-001-MoonlightQuest客户端.md) · 输入 001–033
+> 原始输入：[`BIN-20261205-001-MoonlightQuest客户端.md`](../inputs/BIN-20261205-001-MoonlightQuest客户端.md) · 输入 001–034
 
 ## 一、头脑风暴
 
@@ -382,6 +382,9 @@ gcc -O2 -DNDEBUG -DHAS_SOCKLEN_T -DENET_BUILDING_LIB \
 - 契约一致性检查：通过（参数校验、9 步顺序、退出码、未验证/未执行语义、密钥不落输出、会话关闭）。
 - 环境回滚：Sunshine 配对列表已恢复为 4 个既有设备；测试证书、临时 GUI 与观测进程已清理。
 - 资产化（BIN 输入 033）：`sunshine_client.py`、`xi_observer.c`、`state_poller.c` 已进入 `tests/input-probe/` 并各自建立契约；失败的一次性观测器（`x_grab_observer.c`、`x_record_observer.c`）不入库。
+- 操作手册：[`tests/input-probe/README.md`](../../../tests/input-probe/README.md)，含证书准备、受信列表备份/恢复、构建、启动、观测与回滚步骤。
+- 修正：测试期间焦点被 IDE 抢占，注入字符曾在 `main.c` 的 `serverAddress` 后插入 `aa`；已删除并重新编译通过，`--dry-run` 正常。
+- 验收：增量 2（验证工具与资产化）已由用户确认完成（2026-12-05，BIN 输入 034）；B 表剩余端到端项仍待闭合，不作为本增量的验收前提。
 - 结论：工具交付完成；相对/绝对移动与笔已验证，按键/滚轮/键盘/触摸端到端未闭合，B 表不得据此宣称“已验证”。
 
 ## 五、状态历史

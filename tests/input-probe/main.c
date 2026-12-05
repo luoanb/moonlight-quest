@@ -18,7 +18,7 @@
 #define DEFAULT_STEP_DELAY_MS 400
 
 typedef struct {
-    const char *serverAddress;aa
+    const char *serverAddress;
     const char *rtspSessionUrl;
     unsigned char riKey[16];
     uint32_t riKeyId;
