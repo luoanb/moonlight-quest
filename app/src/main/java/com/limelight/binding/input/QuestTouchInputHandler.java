@@ -4,6 +4,7 @@ import android.util.SparseBooleanArray;
 import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 
 import com.limelight.nvstream.input.MouseButtonPacket;
 
@@ -24,15 +25,20 @@ public class QuestTouchInputHandler {
 
     private final MouseSink mouseSink;
     private final View streamView;
+    private final int touchSlop;
 
     private final SparseBooleanArray leftDownDevices = new SparseBooleanArray();
     private final SparseBooleanArray middleDownDevices = new SparseBooleanArray();
     private boolean leftButtonDown;
     private boolean middleButtonDown;
+    private float dragAnchorRawX;
+    private float dragAnchorRawY;
+    private boolean dragThresholdExceeded;
 
     public QuestTouchInputHandler(MouseSink mouseSink, View streamView) {
         this.mouseSink = mouseSink;
         this.streamView = streamView;
+        this.touchSlop = ViewConfiguration.get(streamView.getContext()).getScaledTouchSlop();
     }
 
     /**
@@ -55,7 +61,7 @@ public class QuestTouchInputHandler {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_HOVER_ENTER:
             case MotionEvent.ACTION_HOVER_MOVE:
-                updateCursor(event);
+                updateCursorDuringPress(event);
                 return true;
 
             case MotionEvent.ACTION_HOVER_EXIT:
@@ -63,20 +69,25 @@ public class QuestTouchInputHandler {
 
             case MotionEvent.ACTION_DOWN:
                 updateCursor(event);
+                beginDragTracking(event);
                 setLeftDown(event.getDeviceId(), true);
                 return true;
 
             case MotionEvent.ACTION_MOVE:
-                updateCursor(event);
+                updateCursorDuringPress(event);
                 return true;
 
             case MotionEvent.ACTION_UP:
-                updateCursor(event);
+                if (!leftButtonDown || dragThresholdExceeded) {
+                    updateCursor(event);
+                }
                 releaseDevice(event.getDeviceId());
+                resetDragTrackingIfReleased();
                 return true;
 
             case MotionEvent.ACTION_CANCEL:
                 releaseDevice(event.getDeviceId());
+                resetDragTrackingIfReleased();
                 return true;
 
             case MotionEvent.ACTION_POINTER_DOWN:
@@ -88,6 +99,7 @@ public class QuestTouchInputHandler {
             case MotionEvent.ACTION_POINTER_UP:
                 if (event.getActionIndex() == 0) {
                     releaseLeft(event.getDeviceId());
+                    resetDragTrackingIfReleased();
                 }
                 else {
                     setMiddleDown(event.getDeviceId(), false);
@@ -118,6 +130,41 @@ public class QuestTouchInputHandler {
 
         leftDownDevices.clear();
         middleDownDevices.clear();
+        dragThresholdExceeded = false;
+    }
+
+    private void beginDragTracking(MotionEvent event) {
+        // The press that turns the left button on defines the click anchor. A
+        // second device pressing while the button is already down must not
+        // re-anchor an in-progress drag.
+        if (!leftButtonDown) {
+            dragAnchorRawX = event.getRawX();
+            dragAnchorRawY = event.getRawY();
+            dragThresholdExceeded = false;
+        }
+    }
+
+    private void updateCursorDuringPress(MotionEvent event) {
+        // Suppress hand tremor while the left button is held so a tap does not
+        // become a drag on the host. Once the slop is exceeded, keep forwarding
+        // movement (including movement back inside the slop) until release.
+        if (!leftButtonDown || dragThresholdExceeded) {
+            updateCursor(event);
+            return;
+        }
+
+        float dx = event.getRawX() - dragAnchorRawX;
+        float dy = event.getRawY() - dragAnchorRawY;
+        if (dx * dx + dy * dy > (float) touchSlop * touchSlop) {
+            dragThresholdExceeded = true;
+            updateCursor(event);
+        }
+    }
+
+    private void resetDragTrackingIfReleased() {
+        if (!leftButtonDown) {
+            dragThresholdExceeded = false;
+        }
     }
 
     private boolean handleScroll(MotionEvent event) {
