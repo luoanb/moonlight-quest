@@ -101,42 +101,51 @@ public class StreamView extends SurfaceView {
                 EditorInfo.IME_ACTION_NONE;
         outAttrs.initialCapsMode = 0;
 
-        composingText = "";
+        // A previous connection may have been closed while the IME still had
+        // an uncommitted composition. Treat it as committed rather than
+        // silently dropping text; the new connection starts empty.
+        commitPendingComposition();
 
         return new BaseInputConnection(this, false) {
             @Override
             public boolean commitText(CharSequence text, int newCursorPosition) {
                 String committed = text != null ? text.toString() : "";
-                forwardTextChange(committed);
+                boolean fromComposition = !composingText.isEmpty();
                 composingText = "";
+
+                if (!committed.isEmpty()) {
+                    sendTextInput(committed, fromComposition);
+                }
                 return true;
             }
 
             @Override
             public boolean setComposingText(CharSequence text, int newCursorPosition) {
-                String composing = text != null ? text.toString() : "";
-                forwardTextChange(composing);
-                composingText = composing;
+                // Keep the composition local. Forwarding it would make the
+                // host input method compose the same input a second time.
+                composingText = text != null ? text.toString() : "";
                 return true;
             }
 
             @Override
             public boolean finishComposingText() {
-                // Composing updates were already forwarded, so there is
-                // nothing left to send when the composition ends.
-                composingText = "";
+                // Ending a composition keeps its text, so send the buffered
+                // composition as one commit.
+                commitPendingComposition();
                 return true;
             }
 
             @Override
             public boolean deleteSurroundingText(int beforeLength, int afterLength) {
-                if (beforeLength > 0) {
-                    // Keep the virtual composition in sync with deletions so a
-                    // later commit does not resend characters the IME removed.
-                    int keep = Math.max(0, composingText.length() - beforeLength);
-                    composingText = composingText.substring(0, keep);
+                // Deletions inside the local composition only change the
+                // buffer. Only deletions that reach committed text go to the
+                // host, otherwise the host would delete unrelated characters.
+                int localDeleted = Math.min(beforeLength, composingText.length());
+                if (localDeleted > 0) {
+                    composingText = composingText.substring(0, composingText.length() - localDeleted);
                 }
-                for (int i = 0; i < beforeLength; i++) {
+
+                for (int i = localDeleted; i < beforeLength; i++) {
                     sendTextKey(KeyEvent.KEYCODE_DEL);
                 }
                 for (int i = 0; i < afterLength; i++) {
@@ -162,25 +171,19 @@ public class StreamView extends SurfaceView {
         };
     }
 
-    private void forwardTextChange(String updated) {
-        int common = 0;
-        int max = Math.min(composingText.length(), updated.length());
-        while (common < max && composingText.charAt(common) == updated.charAt(common)) {
-            common++;
+    private void commitPendingComposition() {
+        if (composingText.isEmpty()) {
+            return;
         }
 
-        for (int i = common; i < composingText.length(); i++) {
-            sendTextKey(KeyEvent.KEYCODE_DEL);
-        }
-
-        if (common < updated.length()) {
-            sendTextInput(updated.substring(common));
-        }
+        String committed = composingText;
+        composingText = "";
+        sendTextInput(committed, true);
     }
 
-    private void sendTextInput(String text) {
+    private void sendTextInput(String text, boolean fromComposition) {
         if (inputCallbacks != null) {
-            inputCallbacks.handleTextInput(text);
+            inputCallbacks.handleTextInput(text, fromComposition);
         }
     }
 
@@ -196,7 +199,7 @@ public class StreamView extends SurfaceView {
     public interface InputCallbacks {
         boolean handleKeyUp(KeyEvent event);
         boolean handleKeyDown(KeyEvent event);
-        boolean handleTextInput(String text);
+        boolean handleTextInput(String text, boolean fromComposition);
         boolean handleTextKey(int androidKeyCode, boolean down);
     }
 }

@@ -1691,14 +1691,15 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     @Override
-    public boolean handleTextInput(String text) {
+    public boolean handleTextInput(String text, boolean fromComposition) {
         if (text == null || text.isEmpty() || conn == null || !grabbedInput) {
             return false;
         }
 
-        if (prefConfig.softKeyboardTextMode) {
-            // Send the finished text directly. This bypasses the host input
-            // method, so its candidate window will not appear.
+        if (fromComposition || prefConfig.softKeyboardTextMode) {
+            // A local IME composition is resolved on the client. Send the
+            // committed result as one text event so the host input method
+            // does not compose the same input a second time.
             conn.sendUtf8Text(text);
             return true;
         }
@@ -1708,20 +1709,24 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     private boolean sendTextAsKeyEvents(String text) {
         boolean sentAny = false;
+        StringBuilder pendingText = new StringBuilder();
 
-        for (int i = 0; i < text.length(); i++) {
-            char character = text.charAt(i);
-            KeyEvent[] events = VIRTUAL_KEYBOARD_MAP.getEvents(new char[] { character });
+        for (int offset = 0; offset < text.length(); ) {
+            int codePoint = text.codePointAt(offset);
+            offset += Character.charCount(codePoint);
 
-            if (events == null) {
+            KeyEvent[] events = getKeyEventsForCodePoint(codePoint);
+            if (events == null || events.length == 0) {
                 // The character cannot be produced by the host layout (for
                 // example, text committed by a Chinese headset keyboard).
-                // Fall back to sending the character directly.
-                conn.sendUtf8Text(String.valueOf(character));
-                sentAny = true;
+                // Batch consecutive characters into one text event.
+                pendingText.appendCodePoint(codePoint);
                 continue;
             }
 
+            sentAny |= flushPendingText(pendingText);
+
+            boolean sentCharacter = false;
             for (KeyEvent event : events) {
                 short translated = keyboardTranslator.translate(event.getKeyCode(), -1);
                 if (translated == 0) {
@@ -1732,11 +1737,36 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                         event.getAction() == KeyEvent.ACTION_DOWN ? KeyboardPacket.KEY_DOWN : KeyboardPacket.KEY_UP,
                         applyKeySpecificModifiers(event.getKeyCode(), getModifiersFromMetaState(event.getMetaState())),
                         (byte)0);
-                sentAny = true;
+                sentCharacter = true;
+            }
+
+            if (!sentCharacter) {
+                pendingText.appendCodePoint(codePoint);
             }
         }
 
+        sentAny |= flushPendingText(pendingText);
         return sentAny;
+    }
+
+    private static KeyEvent[] getKeyEventsForCodePoint(int codePoint) {
+        if (codePoint > Character.MAX_VALUE) {
+            // Supplementary characters (emoji, etc.) cannot be produced by
+            // the virtual keyboard and must stay intact for text fallback.
+            return null;
+        }
+
+        return VIRTUAL_KEYBOARD_MAP.getEvents(new char[] { (char) codePoint });
+    }
+
+    private boolean flushPendingText(StringBuilder pendingText) {
+        if (pendingText.length() == 0) {
+            return false;
+        }
+
+        conn.sendUtf8Text(pendingText.toString());
+        pendingText.setLength(0);
+        return true;
     }
 
     private static byte getModifiersFromMetaState(int metaState) {

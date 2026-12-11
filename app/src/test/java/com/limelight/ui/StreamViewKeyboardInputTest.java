@@ -1,7 +1,6 @@
 package com.limelight.ui;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import android.view.KeyEvent;
@@ -16,17 +15,19 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 34, manifest = Config.NONE)
 public class StreamViewKeyboardInputTest {
+    private StreamView view;
     private RecordingCallbacks callbacks;
     private InputConnection connection;
 
     @Before
     public void setUp() {
-        StreamView view = new StreamView(RuntimeEnvironment.getApplication());
+        view = new StreamView(RuntimeEnvironment.getApplication());
         callbacks = new RecordingCallbacks();
         view.setInputCallbacks(callbacks);
         connection = view.onCreateInputConnection(new EditorInfo());
@@ -34,79 +35,117 @@ public class StreamViewKeyboardInputTest {
 
     @Test
     public void isTextEditor() {
-        StreamView view = new StreamView(RuntimeEnvironment.getApplication());
         assertTrue(view.onCheckIsTextEditor());
     }
 
     @Test
     public void commitTextSendsTextImmediately() {
         assertTrue(connection.commitText("a", 1));
-        assertEquals("a", callbacks.text.toString());
+
+        assertTexts("a");
+        assertEquals(Arrays.asList(false), callbacks.fromComposition);
         assertTrue(callbacks.keys.isEmpty());
     }
 
     @Test
-    public void composingTextForwardsOnlyAddedSuffix() {
+    public void composingTextIsKeptLocal() {
         connection.setComposingText("h", 1);
         connection.setComposingText("he", 1);
         connection.setComposingText("hel", 1);
 
-        assertEquals("hel", callbacks.text.toString());
+        assertTrue(callbacks.texts.isEmpty());
         assertTrue(callbacks.keys.isEmpty());
     }
 
     @Test
-    public void shrinkingCompositionSendsBackspace() {
-        connection.setComposingText("abc", 1);
-        connection.setComposingText("ab", 1);
-
-        assertEquals("abc", callbacks.text.toString());
-        assertBackspacePair();
-    }
-
-    @Test
-    public void replacingCompositionSendsBackspaceThenNewText() {
-        connection.setComposingText("ab", 1);
-        connection.setComposingText("ac", 1);
-
-        assertEquals("abc", callbacks.text.toString());
-        assertBackspacePair();
-    }
-
-    @Test
-    public void deleteSurroundingTextKeepsCompositionInSync() {
-        connection.setComposingText("abc", 1);
-        connection.deleteSurroundingText(1, 0);
-        connection.commitText("ab", 2);
-
-        assertEquals("abc", callbacks.text.toString());
-        assertEquals(2, callbacks.keys.size());
-    }
-
-    private void assertBackspacePair() {
-        assertEquals(2, callbacks.keys.size());
-        assertEquals(KeyEvent.KEYCODE_DEL, callbacks.keys.get(0).intValue());
-        assertEquals(KeyEvent.KEYCODE_DEL, callbacks.keys.get(1).intValue());
-        assertTrue(callbacks.keyDowns.get(0));
-        assertFalse(callbacks.keyDowns.get(1));
-    }
-
-    @Test
-    public void commitAfterComposingDoesNotRepeatText() {
+    public void commitAfterComposingSendsOnlyCommittedText() {
         connection.setComposingText("hel", 1);
         connection.commitText("hello", 5);
 
-        assertEquals("hello", callbacks.text.toString());
+        assertTexts("hello");
+        assertEquals(Arrays.asList(true), callbacks.fromComposition);
         assertTrue(callbacks.keys.isEmpty());
     }
 
     @Test
-    public void finishComposingDoesNotResendText() {
+    public void shrinkingCompositionSendsNothing() {
+        connection.setComposingText("abc", 1);
+        connection.setComposingText("ab", 1);
+
+        assertTrue(callbacks.texts.isEmpty());
+        assertTrue(callbacks.keys.isEmpty());
+    }
+
+    @Test
+    public void replacingCompositionSendsNothing() {
+        connection.setComposingText("ab", 1);
+        connection.setComposingText("ac", 1);
+
+        assertTrue(callbacks.texts.isEmpty());
+        assertTrue(callbacks.keys.isEmpty());
+    }
+
+    @Test
+    public void finishComposingSendsBufferedTextOnce() {
         connection.setComposingText("hi", 1);
         connection.finishComposingText();
+        connection.finishComposingText();
 
-        assertEquals("hi", callbacks.text.toString());
+        assertTexts("hi");
+        assertEquals(Arrays.asList(true), callbacks.fromComposition);
         assertTrue(callbacks.keys.isEmpty());
+    }
+
+    @Test
+    public void deletingInsideCompositionDoesNotReachHost() {
+        connection.setComposingText("abc", 1);
+        connection.deleteSurroundingText(1, 0);
+
+        assertTrue(callbacks.texts.isEmpty());
+        assertTrue(callbacks.keys.isEmpty());
+
+        connection.finishComposingText();
+        assertTexts("ab");
+    }
+
+    @Test
+    public void deletingPastCompositionSendsOnlyTheExcess() {
+        connection.setComposingText("abc", 1);
+        connection.deleteSurroundingText(5, 0);
+
+        assertEquals(4, callbacks.keys.size());
+        assertEquals(KeyEvent.KEYCODE_DEL, callbacks.keys.get(0).intValue());
+        assertEquals(KeyEvent.KEYCODE_DEL, callbacks.keys.get(2).intValue());
+        assertEquals(Arrays.asList(true, false, true, false), callbacks.keyDowns);
+        assertTrue(callbacks.texts.isEmpty());
+    }
+
+    @Test
+    public void forwardDeleteAlwaysReachesHost() {
+        connection.deleteSurroundingText(0, 2);
+
+        assertEquals(4, callbacks.keys.size());
+        assertEquals(KeyEvent.KEYCODE_FORWARD_DEL, callbacks.keys.get(0).intValue());
+        assertEquals(Arrays.asList(true, false, true, false), callbacks.keyDowns);
+    }
+
+    @Test
+    public void emptyCommitCancelsComposition() {
+        connection.setComposingText("abc", 1);
+        connection.commitText("", 0);
+        connection.finishComposingText();
+
+        assertTrue(callbacks.texts.isEmpty());
+        assertTrue(callbacks.keys.isEmpty());
+    }
+
+    @Test
+    public void newConnectionCommitsPendingComposition() {
+        connection.setComposingText("hi", 1);
+        view.onCreateInputConnection(new EditorInfo());
+
+        assertTexts("hi");
+        assertEquals(Arrays.asList(true), callbacks.fromComposition);
     }
 
     @Test
@@ -120,16 +159,21 @@ public class StreamViewKeyboardInputTest {
 
     @Test
     public void inputWithoutCallbacksIsSafe() {
-        StreamView view = new StreamView(RuntimeEnvironment.getApplication());
-        InputConnection unbound = view.onCreateInputConnection(new EditorInfo());
+        StreamView unboundView = new StreamView(RuntimeEnvironment.getApplication());
+        InputConnection unbound = unboundView.onCreateInputConnection(new EditorInfo());
 
         assertTrue(unbound.commitText("x", 1));
         assertTrue(unbound.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL)));
         assertTrue(unbound.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL)));
     }
 
+    private void assertTexts(String... expected) {
+        assertEquals(Arrays.asList(expected), callbacks.texts);
+    }
+
     private static class RecordingCallbacks implements StreamView.InputCallbacks {
-        final StringBuilder text = new StringBuilder();
+        final List<String> texts = new ArrayList<>();
+        final List<Boolean> fromComposition = new ArrayList<>();
         final List<Integer> keys = new ArrayList<>();
         final List<Boolean> keyDowns = new ArrayList<>();
 
@@ -144,8 +188,9 @@ public class StreamViewKeyboardInputTest {
         }
 
         @Override
-        public boolean handleTextInput(String value) {
-            text.append(value);
+        public boolean handleTextInput(String value, boolean fromComposition) {
+            texts.add(value);
+            this.fromComposition.add(fromComposition);
             return true;
         }
 

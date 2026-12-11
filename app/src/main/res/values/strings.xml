@@ -202,7 +202,7 @@
     <string name="title_checkbox_mouse_nav_buttons">Enable back and forward mouse buttons</string>
     <string name="summary_checkbox_mouse_nav_buttons">Enabling this option may break right clicking on some buggy devices</string>
     <string name="title_soft_keyboard_mode">Soft keyboard input mode</string>
-    <string name="summary_soft_keyboard_mode">Simulate key presses to let the host input method show candidates, or send the finished text directly</string>
+    <string name="summary_soft_keyboard_mode">Simulate key presses to let the host input method show candidates, or send the finished text directly. Text committed from a local IME candidate list is always sent directly.</string>
     <string name="soft_keyboard_mode_key_events">Simulate key presses (host IME candidates)</string>
     <string name="soft_keyboard_mode_text">Send text directly</string>
 
