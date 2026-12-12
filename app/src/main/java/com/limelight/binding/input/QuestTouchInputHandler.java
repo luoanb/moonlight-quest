@@ -5,6 +5,8 @@ import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.os.Handler;
+import android.os.Looper;
 
 import com.limelight.nvstream.input.MouseButtonPacket;
 
@@ -14,6 +16,8 @@ import com.limelight.nvstream.input.MouseButtonPacket;
  */
 public class QuestTouchInputHandler {
     private static final int WHEEL_DELTA = 120;
+    private static final int LONG_PRESS_TIME_MS = 650;
+    private static final int LONG_PRESS_DISTANCE_PX = 30;
 
     public interface MouseSink {
         void sendMousePosition(short x, short y, short referenceWidth, short referenceHeight);
@@ -31,9 +35,33 @@ public class QuestTouchInputHandler {
     private final SparseBooleanArray middleDownDevices = new SparseBooleanArray();
     private boolean leftButtonDown;
     private boolean middleButtonDown;
+    private boolean rightButtonDown;
+    private boolean longPressPending;
+    private float longPressAnchorRawX;
+    private float longPressAnchorRawY;
+    private final Handler handler = new Handler(Looper.getMainLooper());
     private float dragAnchorRawX;
     private float dragAnchorRawY;
     private boolean dragThresholdExceeded;
+
+    private final Runnable longPressRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!longPressPending) {
+                return;
+            }
+            longPressPending = false;
+
+            // A press held in place is a right click: release the left button
+            // and press the right one at the same position.
+            releaseLeftButton();
+            if (!rightButtonDown) {
+                rightButtonDown = true;
+                InputLogger.logSendMouse(InputLogger.SEND_BUTTON, MouseButtonPacket.BUTTON_RIGHT, 1, 0);
+                mouseSink.sendMouseButtonDown(MouseButtonPacket.BUTTON_RIGHT);
+            }
+        }
+    };
 
     public QuestTouchInputHandler(MouseSink mouseSink, View streamView) {
         this.mouseSink = mouseSink;
@@ -70,14 +98,29 @@ public class QuestTouchInputHandler {
             case MotionEvent.ACTION_DOWN:
                 updateCursor(event);
                 beginDragTracking(event);
+                startLongPress(event);
                 setLeftDown(event.getDeviceId(), true);
                 return true;
 
             case MotionEvent.ACTION_MOVE:
+                if (rightButtonDown) {
+                    // The gesture became a right click; ignore movement so it
+                    // stays a click instead of a right-button drag.
+                    return true;
+                }
+                if (longPressPending && exceedsLongPressDistance(event)) {
+                    cancelLongPress();
+                }
                 updateCursorDuringPress(event);
                 return true;
 
             case MotionEvent.ACTION_UP:
+                cancelLongPress();
+                if (rightButtonDown) {
+                    releaseRightButton();
+                    resetDragTrackingIfReleased();
+                    return true;
+                }
                 if (!leftButtonDown || dragThresholdExceeded) {
                     updateCursor(event);
                 }
@@ -86,6 +129,8 @@ public class QuestTouchInputHandler {
                 return true;
 
             case MotionEvent.ACTION_CANCEL:
+                cancelLongPress();
+                releaseRightButton();
                 releaseDevice(event.getDeviceId());
                 resetDragTrackingIfReleased();
                 return true;
@@ -116,6 +161,9 @@ public class QuestTouchInputHandler {
      * grabbing stops so no button remains held on the host.
      */
     public void releaseAll() {
+        cancelLongPress();
+        releaseRightButton();
+
         if (leftButtonDown) {
             leftButtonDown = false;
             InputLogger.logSendMouse(InputLogger.SEND_BUTTON, MouseButtonPacket.BUTTON_LEFT, 0, 0);
@@ -131,6 +179,44 @@ public class QuestTouchInputHandler {
         leftDownDevices.clear();
         middleDownDevices.clear();
         dragThresholdExceeded = false;
+    }
+
+    private void startLongPress(MotionEvent event) {
+        cancelLongPress();
+        longPressPending = true;
+        longPressAnchorRawX = event.getRawX();
+        longPressAnchorRawY = event.getRawY();
+        handler.postDelayed(longPressRunnable, LONG_PRESS_TIME_MS);
+    }
+
+    private void cancelLongPress() {
+        longPressPending = false;
+        handler.removeCallbacks(longPressRunnable);
+    }
+
+    private boolean exceedsLongPressDistance(MotionEvent event) {
+        float dx = event.getRawX() - longPressAnchorRawX;
+        float dy = event.getRawY() - longPressAnchorRawY;
+        return dx * dx + dy * dy > (float) LONG_PRESS_DISTANCE_PX * LONG_PRESS_DISTANCE_PX;
+    }
+
+    private void releaseLeftButton() {
+        leftDownDevices.clear();
+        if (!leftButtonDown) {
+            return;
+        }
+        leftButtonDown = false;
+        InputLogger.logSendMouse(InputLogger.SEND_BUTTON, MouseButtonPacket.BUTTON_LEFT, 0, 0);
+        mouseSink.sendMouseButtonUp(MouseButtonPacket.BUTTON_LEFT);
+    }
+
+    private void releaseRightButton() {
+        if (!rightButtonDown) {
+            return;
+        }
+        rightButtonDown = false;
+        InputLogger.logSendMouse(InputLogger.SEND_BUTTON, MouseButtonPacket.BUTTON_RIGHT, 0, 0);
+        mouseSink.sendMouseButtonUp(MouseButtonPacket.BUTTON_RIGHT);
     }
 
     private void beginDragTracking(MotionEvent event) {

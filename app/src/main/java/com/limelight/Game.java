@@ -158,6 +158,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private int requestedNotificationOverlayVisibility = View.GONE;
     private TextView performanceOverlayView;
     private ImageButton keyboardToggleButton;
+    private boolean keyboardVisible;
 
     private MediaCodecDecoderRenderer decoderRenderer;
     private boolean reportedCrash;
@@ -1516,6 +1517,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 conn.sendMouseButtonDown(MouseButtonPacket.BUTTON_RIGHT);
             }
 
+            // The virtual BACK also closes the system keyboard panel in the VR
+            // shell, so keep our keyboard state in sync with that side effect.
+            syncKeyboardClosed();
+
             // Always return true, otherwise the back press will be propagated
             // up to the parent and finish the activity.
             return true;
@@ -1684,10 +1689,33 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         streamView.requestFocus();
         InputMethodManager inputManager = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
 
-        // Use the global toggle rather than isActive(view): an input connection
-        // stays active while the IME is hidden, so isActive() cannot tell us
-        // whether the keyboard is currently visible.
-        inputManager.toggleSoftInput(0, 0);
+        // Track visibility here instead of using the global toggle: the VR shell
+        // can close the keyboard panel outside the input method manager, so its
+        // own state cannot tell us whether the panel is really on screen.
+        if (keyboardVisible) {
+            inputManager.hideSoftInputFromWindow(streamView.getWindowToken(), 0);
+        }
+        else {
+            inputManager.showSoftInput(streamView, 0);
+        }
+        keyboardVisible = !keyboardVisible;
+    }
+
+    private void syncKeyboardClosed() {
+        if (!keyboardVisible) {
+            return;
+        }
+
+        keyboardVisible = false;
+        if (streamView == null) {
+            return;
+        }
+
+        // The panel is already being closed by the system but the input method
+        // manager still believes it is shown. Hide it explicitly so the next
+        // show request from the toggle button is not ignored.
+        InputMethodManager inputManager = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        inputManager.hideSoftInputFromWindow(streamView.getWindowToken(), 0);
     }
 
     @Override
