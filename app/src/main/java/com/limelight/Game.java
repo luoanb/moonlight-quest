@@ -79,6 +79,7 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.ImageButton;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -111,6 +112,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private static final int STYLUS_UP_DEAD_ZONE_RADIUS = 50;
 
     private static final int THREE_FINGER_TAP_THRESHOLD = 300;
+
+    private static final KeyCharacterMap VIRTUAL_KEYBOARD_MAP =
+            KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD);
 
     private ControllerHandler controllerHandler;
     private KeyboardTranslator keyboardTranslator;
@@ -153,6 +157,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private TextView notificationOverlayView;
     private int requestedNotificationOverlayVisibility = View.GONE;
     private TextView performanceOverlayView;
+    private ImageButton keyboardToggleButton;
+    private boolean keyboardVisible;
 
     private MediaCodecDecoderRenderer decoderRenderer;
     private boolean reportedCrash;
@@ -278,6 +284,19 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         notificationOverlayView = findViewById(R.id.notificationOverlay);
 
         performanceOverlayView = findViewById(R.id.performanceOverlay);
+
+        // Quest users have no reachable gesture for the soft keyboard, so expose a
+        // persistent on-screen toggle at the right edge of the stream.
+        keyboardToggleButton = findViewById(R.id.keyboardToggleButton);
+        if (isQuestDevice()) {
+            keyboardToggleButton.setVisibility(View.VISIBLE);
+            keyboardToggleButton.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    toggleKeyboard();
+                }
+            });
+        }
 
         inputCaptureProvider = InputCaptureManager.getInputCaptureProvider(this, this);
 
@@ -630,6 +649,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
                 performanceOverlayView.setVisibility(View.GONE);
                 notificationOverlayView.setVisibility(View.GONE);
+                if (keyboardToggleButton != null) {
+                    keyboardToggleButton.setVisibility(View.GONE);
+                }
 
                 // Disable sensors while in PiP mode
                 controllerHandler.disableSensors();
@@ -651,6 +673,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 }
 
                 notificationOverlayView.setVisibility(requestedNotificationOverlayVisibility);
+
+                if (keyboardToggleButton != null) {
+                    keyboardToggleButton.setVisibility(isQuestDevice() ? View.VISIBLE : View.GONE);
+                }
 
                 // Enable sensors again after exiting PiP
                 controllerHandler.enableSensors();
@@ -1256,6 +1282,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             return false;
         }
 
+        return isQuestDevice();
+    }
+
+    private static boolean isQuestDevice() {
         return "Oculus".equalsIgnoreCase(Build.MANUFACTURER);
     }
 
@@ -1487,6 +1517,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 conn.sendMouseButtonDown(MouseButtonPacket.BUTTON_RIGHT);
             }
 
+            // The virtual BACK also closes the system keyboard panel in the VR
+            // shell, so keep our keyboard state in sync with that side effect.
+            syncKeyboardClosed();
+
             // Always return true, otherwise the back press will be propagated
             // up to the parent and finish the activity.
             return true;
@@ -1647,8 +1681,157 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     @Override
     public void toggleKeyboard() {
         LimeLog.info("Toggling keyboard overlay");
+        if (streamView == null) {
+            return;
+        }
+
+        // Make sure the stream view keeps input focus before summoning the IME.
+        streamView.requestFocus();
         InputMethodManager inputManager = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-        inputManager.toggleSoftInput(0, 0);
+
+        // Track visibility here instead of using the global toggle: the VR shell
+        // can close the keyboard panel outside the input method manager, so its
+        // own state cannot tell us whether the panel is really on screen.
+        if (keyboardVisible) {
+            inputManager.hideSoftInputFromWindow(streamView.getWindowToken(), 0);
+        }
+        else {
+            inputManager.showSoftInput(streamView, 0);
+        }
+        keyboardVisible = !keyboardVisible;
+    }
+
+    private void syncKeyboardClosed() {
+        if (!keyboardVisible) {
+            return;
+        }
+
+        keyboardVisible = false;
+        if (streamView == null) {
+            return;
+        }
+
+        // The panel is already being closed by the system but the input method
+        // manager still believes it is shown. Hide it explicitly so the next
+        // show request from the toggle button is not ignored.
+        InputMethodManager inputManager = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        inputManager.hideSoftInputFromWindow(streamView.getWindowToken(), 0);
+    }
+
+    @Override
+    public boolean handleTextInput(String text, boolean fromComposition) {
+        if (text == null || text.isEmpty() || conn == null || !grabbedInput) {
+            return false;
+        }
+
+        if (fromComposition || prefConfig.softKeyboardTextMode) {
+            // A local IME composition is resolved on the client. Send the
+            // committed result as one text event so the host input method
+            // does not compose the same input a second time.
+            conn.sendUtf8Text(text);
+            return true;
+        }
+
+        return sendTextAsKeyEvents(text);
+    }
+
+    private boolean sendTextAsKeyEvents(String text) {
+        boolean sentAny = false;
+        StringBuilder pendingText = new StringBuilder();
+
+        for (int offset = 0; offset < text.length(); ) {
+            int codePoint = text.codePointAt(offset);
+            offset += Character.charCount(codePoint);
+
+            KeyEvent[] events = getKeyEventsForCodePoint(codePoint);
+            if (events == null || events.length == 0) {
+                // The character cannot be produced by the host layout (for
+                // example, text committed by a Chinese headset keyboard).
+                // Batch consecutive characters into one text event.
+                pendingText.appendCodePoint(codePoint);
+                continue;
+            }
+
+            sentAny |= flushPendingText(pendingText);
+
+            boolean sentCharacter = false;
+            for (KeyEvent event : events) {
+                short translated = keyboardTranslator.translate(event.getKeyCode(), -1);
+                if (translated == 0) {
+                    continue;
+                }
+
+                conn.sendKeyboardInput(translated,
+                        event.getAction() == KeyEvent.ACTION_DOWN ? KeyboardPacket.KEY_DOWN : KeyboardPacket.KEY_UP,
+                        applyKeySpecificModifiers(event.getKeyCode(), getModifiersFromMetaState(event.getMetaState())),
+                        (byte)0);
+                sentCharacter = true;
+            }
+
+            if (!sentCharacter) {
+                pendingText.appendCodePoint(codePoint);
+            }
+        }
+
+        sentAny |= flushPendingText(pendingText);
+        return sentAny;
+    }
+
+    private static KeyEvent[] getKeyEventsForCodePoint(int codePoint) {
+        if (codePoint > Character.MAX_VALUE) {
+            // Supplementary characters (emoji, etc.) cannot be produced by
+            // the virtual keyboard and must stay intact for text fallback.
+            return null;
+        }
+
+        return VIRTUAL_KEYBOARD_MAP.getEvents(new char[] { (char) codePoint });
+    }
+
+    private boolean flushPendingText(StringBuilder pendingText) {
+        if (pendingText.length() == 0) {
+            return false;
+        }
+
+        conn.sendUtf8Text(pendingText.toString());
+        pendingText.setLength(0);
+        return true;
+    }
+
+    private static byte getModifiersFromMetaState(int metaState) {
+        int modifiers = 0;
+
+        if ((metaState & KeyEvent.META_SHIFT_ON) != 0) {
+            modifiers |= KeyboardPacket.MODIFIER_SHIFT;
+        }
+        if ((metaState & KeyEvent.META_CTRL_ON) != 0) {
+            modifiers |= KeyboardPacket.MODIFIER_CTRL;
+        }
+        if ((metaState & KeyEvent.META_ALT_ON) != 0) {
+            modifiers |= KeyboardPacket.MODIFIER_ALT;
+        }
+
+        return (byte) modifiers;
+    }
+
+    @Override
+    public boolean handleTextKey(int androidKeyCode, boolean down) {
+        if (conn == null || !grabbedInput) {
+            return false;
+        }
+
+        if (handleSpecialKeys(androidKeyCode, down)) {
+            return true;
+        }
+
+        short translated = keyboardTranslator.translate(androidKeyCode, -1);
+        if (translated == 0) {
+            return false;
+        }
+
+        conn.sendKeyboardInput(translated,
+                down ? KeyboardPacket.KEY_DOWN : KeyboardPacket.KEY_UP,
+                getModifierState(androidKeyCode), (byte)0);
+        return true;
     }
 
     private byte getLiTouchTypeFromEvent(MotionEvent event) {

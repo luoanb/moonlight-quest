@@ -68,6 +68,7 @@ public class PreferenceConfiguration {
     private static final String GAMEPAD_TOUCHPAD_AS_MOUSE_PREF_STRING = "checkbox_gamepad_touchpad_as_mouse";
     private static final String GAMEPAD_MOTION_SENSORS_PREF_STRING = "checkbox_gamepad_motion_sensors";
     private static final String GAMEPAD_MOTION_FALLBACK_PREF_STRING = "checkbox_gamepad_motion_fallback";
+    private static final String SOFT_KEYBOARD_MODE_PREF_STRING = "list_soft_keyboard_mode";
 
     static final String DEFAULT_RESOLUTION = "1280x720";
     static final String DEFAULT_FPS = "60";
@@ -108,6 +109,7 @@ public class PreferenceConfiguration {
     private static final boolean DEFAULT_GAMEPAD_TOUCHPAD_AS_MOUSE = false;
     private static final boolean DEFAULT_GAMEPAD_MOTION_SENSORS = true;
     private static final boolean DEFAULT_GAMEPAD_MOTION_FALLBACK = false;
+    private static final String DEFAULT_SOFT_KEYBOARD_MODE = "key_events";
 
     public static final int FRAME_PACING_MIN_LATENCY = 0;
     public static final int FRAME_PACING_BALANCED = 1;
@@ -117,8 +119,11 @@ public class PreferenceConfiguration {
     public static final String RES_360P = "640x360";
     public static final String RES_480P = "854x480";
     public static final String RES_720P = "1280x720";
+    public static final String RES_800P = "1280x800";
     public static final String RES_1080P = "1920x1080";
+    public static final String RES_1200P = "1920x1200";
     public static final String RES_1440P = "2560x1440";
+    public static final String RES_1600P = "2560x1600";
     public static final String RES_4K = "3840x2160";
     public static final String RES_NATIVE = "Native";
 
@@ -146,6 +151,7 @@ public class PreferenceConfiguration {
     public boolean vibrateFallbackToDevice;
     public int vibrateFallbackToDeviceStrength;
     public boolean touchscreenTrackpad;
+    public boolean softKeyboardTextMode;
     public MoonBridge.AudioConfiguration audioConfiguration;
     public int framePacing;
     public boolean absoluteMouseMode;
@@ -167,10 +173,19 @@ public class PreferenceConfiguration {
         else if (width == 1280 && height == 720) {
             return false;
         }
+        else if (width == 1280 && height == 800) {
+            return false;
+        }
         else if (width == 1920 && height == 1080) {
             return false;
         }
+        else if (width == 1920 && height == 1200) {
+            return false;
+        }
         else if (width == 2560 && height == 1440) {
+            return false;
+        }
+        else if (width == 2560 && height == 1600) {
             return false;
         }
         else if (width == 3840 && height == 2160) {
@@ -215,11 +230,20 @@ public class PreferenceConfiguration {
         else if (resString.equalsIgnoreCase("720p")) {
             return RES_720P;
         }
+        else if (resString.equalsIgnoreCase("800p")) {
+            return RES_800P;
+        }
         else if (resString.equalsIgnoreCase("1080p")) {
             return RES_1080P;
         }
+        else if (resString.equalsIgnoreCase("1200p")) {
+            return RES_1200P;
+        }
         else if (resString.equalsIgnoreCase("1440p")) {
             return RES_1440P;
+        }
+        else if (resString.equalsIgnoreCase("1600p")) {
+            return RES_1600P;
         }
         else if (resString.equalsIgnoreCase("4K")) {
             return RES_4K;
@@ -247,10 +271,16 @@ public class PreferenceConfiguration {
             default:
             case 720:
                 return RES_720P;
+            case 800:
+                return RES_800P;
             case 1080:
                 return RES_1080P;
+            case 1200:
+                return RES_1200P;
             case 1440:
                 return RES_1440P;
+            case 1600:
+                return RES_1600P;
             case 2160:
                 return RES_4K;
         }
@@ -593,6 +623,7 @@ public class PreferenceConfiguration {
         config.vibrateFallbackToDeviceStrength = prefs.getInt(VIBRATE_FALLBACK_STRENGTH_PREF_STRING, DEFAULT_VIBRATE_FALLBACK_STRENGTH);
         config.flipFaceButtons = prefs.getBoolean(FLIP_FACE_BUTTONS_PREF_STRING, DEFAULT_FLIP_FACE_BUTTONS);
         config.touchscreenTrackpad = prefs.getBoolean(TOUCHSCREEN_TRACKPAD_PREF_STRING, DEFAULT_TOUCHSCREEN_TRACKPAD);
+        config.softKeyboardTextMode = "text".equals(prefs.getString(SOFT_KEYBOARD_MODE_PREF_STRING, DEFAULT_SOFT_KEYBOARD_MODE));
         config.enableLatencyToast = prefs.getBoolean(LATENCY_TOAST_PREF_STRING, DEFAULT_LATENCY_TOAST);
         config.absoluteMouseMode = prefs.getBoolean(ABSOLUTE_MOUSE_MODE_PREF_STRING, DEFAULT_ABSOLUTE_MOUSE_MODE);
         config.enableAudioFx = prefs.getBoolean(ENABLE_AUDIO_FX_PREF_STRING, DEFAULT_ENABLE_AUDIO_FX);

@@ -6,6 +6,8 @@
 
 > 本项目是非官方分支，与 Moonlight Stream 或 Meta 无隶属或背书关系。与上游一样以 GPLv3 协议开源。
 
+版本变化见 [更新日志](./CHANGELOG.md)。
+
 ## Quest 增强
 
 - **Quest Touch 指针输入**：悬停即可移动主机光标，无需按键；扳机、A、X 映射为左键点击与拖拽；B、Y 映射为右键；握把映射为中键；左摇杆以高精度滚轮事件滚动。悬停与点击使用同一套屏幕绝对坐标原点。
@@ -29,6 +31,7 @@
 - [Quest 输入映射契约](docs/new-paradigm/contracts/app/src/main/java/com/limelight/binding/input/QuestTouchInputHandler.java.md)
 - [摘下头显自动重连迭代](docs/new-paradigm/iterations/ITR-20261205-003-串流回前台自动重连.md)
 - [串流界面契约](docs/new-paradigm/contracts/app/src/main/java/com/limelight/Game.java.md)
+- [长按右键与键盘状态同步迭代](docs/new-paradigm/iterations/ITR-20261212-001-长按右键与键盘状态同步.md)
 
 ---
 

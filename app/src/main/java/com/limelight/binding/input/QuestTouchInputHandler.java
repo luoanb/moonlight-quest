@@ -4,6 +4,9 @@ import android.util.SparseBooleanArray;
 import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
+import android.os.Handler;
+import android.os.Looper;
 
 import com.limelight.nvstream.input.MouseButtonPacket;
 
@@ -13,6 +16,8 @@ import com.limelight.nvstream.input.MouseButtonPacket;
  */
 public class QuestTouchInputHandler {
     private static final int WHEEL_DELTA = 120;
+    private static final int LONG_PRESS_TIME_MS = 650;
+    private static final int LONG_PRESS_DISTANCE_PX = 30;
 
     public interface MouseSink {
         void sendMousePosition(short x, short y, short referenceWidth, short referenceHeight);
@@ -24,15 +29,44 @@ public class QuestTouchInputHandler {
 
     private final MouseSink mouseSink;
     private final View streamView;
+    private final int touchSlop;
 
     private final SparseBooleanArray leftDownDevices = new SparseBooleanArray();
     private final SparseBooleanArray middleDownDevices = new SparseBooleanArray();
     private boolean leftButtonDown;
     private boolean middleButtonDown;
+    private boolean rightButtonDown;
+    private boolean longPressPending;
+    private float longPressAnchorRawX;
+    private float longPressAnchorRawY;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private float dragAnchorRawX;
+    private float dragAnchorRawY;
+    private boolean dragThresholdExceeded;
+
+    private final Runnable longPressRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!longPressPending) {
+                return;
+            }
+            longPressPending = false;
+
+            // A press held in place is a right click: release the left button
+            // and press the right one at the same position.
+            releaseLeftButton();
+            if (!rightButtonDown) {
+                rightButtonDown = true;
+                InputLogger.logSendMouse(InputLogger.SEND_BUTTON, MouseButtonPacket.BUTTON_RIGHT, 1, 0);
+                mouseSink.sendMouseButtonDown(MouseButtonPacket.BUTTON_RIGHT);
+            }
+        }
+    };
 
     public QuestTouchInputHandler(MouseSink mouseSink, View streamView) {
         this.mouseSink = mouseSink;
         this.streamView = streamView;
+        this.touchSlop = ViewConfiguration.get(streamView.getContext()).getScaledTouchSlop();
     }
 
     /**
@@ -55,7 +89,7 @@ public class QuestTouchInputHandler {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_HOVER_ENTER:
             case MotionEvent.ACTION_HOVER_MOVE:
-                updateCursor(event);
+                updateCursorDuringPress(event);
                 return true;
 
             case MotionEvent.ACTION_HOVER_EXIT:
@@ -63,20 +97,42 @@ public class QuestTouchInputHandler {
 
             case MotionEvent.ACTION_DOWN:
                 updateCursor(event);
+                beginDragTracking(event);
+                startLongPress(event);
                 setLeftDown(event.getDeviceId(), true);
                 return true;
 
             case MotionEvent.ACTION_MOVE:
-                updateCursor(event);
+                if (rightButtonDown) {
+                    // The gesture became a right click; ignore movement so it
+                    // stays a click instead of a right-button drag.
+                    return true;
+                }
+                if (longPressPending && exceedsLongPressDistance(event)) {
+                    cancelLongPress();
+                }
+                updateCursorDuringPress(event);
                 return true;
 
             case MotionEvent.ACTION_UP:
-                updateCursor(event);
+                cancelLongPress();
+                if (rightButtonDown) {
+                    releaseRightButton();
+                    resetDragTrackingIfReleased();
+                    return true;
+                }
+                if (!leftButtonDown || dragThresholdExceeded) {
+                    updateCursor(event);
+                }
                 releaseDevice(event.getDeviceId());
+                resetDragTrackingIfReleased();
                 return true;
 
             case MotionEvent.ACTION_CANCEL:
+                cancelLongPress();
+                releaseRightButton();
                 releaseDevice(event.getDeviceId());
+                resetDragTrackingIfReleased();
                 return true;
 
             case MotionEvent.ACTION_POINTER_DOWN:
@@ -88,6 +144,7 @@ public class QuestTouchInputHandler {
             case MotionEvent.ACTION_POINTER_UP:
                 if (event.getActionIndex() == 0) {
                     releaseLeft(event.getDeviceId());
+                    resetDragTrackingIfReleased();
                 }
                 else {
                     setMiddleDown(event.getDeviceId(), false);
@@ -104,6 +161,9 @@ public class QuestTouchInputHandler {
      * grabbing stops so no button remains held on the host.
      */
     public void releaseAll() {
+        cancelLongPress();
+        releaseRightButton();
+
         if (leftButtonDown) {
             leftButtonDown = false;
             InputLogger.logSendMouse(InputLogger.SEND_BUTTON, MouseButtonPacket.BUTTON_LEFT, 0, 0);
@@ -118,6 +178,79 @@ public class QuestTouchInputHandler {
 
         leftDownDevices.clear();
         middleDownDevices.clear();
+        dragThresholdExceeded = false;
+    }
+
+    private void startLongPress(MotionEvent event) {
+        cancelLongPress();
+        longPressPending = true;
+        longPressAnchorRawX = event.getRawX();
+        longPressAnchorRawY = event.getRawY();
+        handler.postDelayed(longPressRunnable, LONG_PRESS_TIME_MS);
+    }
+
+    private void cancelLongPress() {
+        longPressPending = false;
+        handler.removeCallbacks(longPressRunnable);
+    }
+
+    private boolean exceedsLongPressDistance(MotionEvent event) {
+        float dx = event.getRawX() - longPressAnchorRawX;
+        float dy = event.getRawY() - longPressAnchorRawY;
+        return dx * dx + dy * dy > (float) LONG_PRESS_DISTANCE_PX * LONG_PRESS_DISTANCE_PX;
+    }
+
+    private void releaseLeftButton() {
+        leftDownDevices.clear();
+        if (!leftButtonDown) {
+            return;
+        }
+        leftButtonDown = false;
+        InputLogger.logSendMouse(InputLogger.SEND_BUTTON, MouseButtonPacket.BUTTON_LEFT, 0, 0);
+        mouseSink.sendMouseButtonUp(MouseButtonPacket.BUTTON_LEFT);
+    }
+
+    private void releaseRightButton() {
+        if (!rightButtonDown) {
+            return;
+        }
+        rightButtonDown = false;
+        InputLogger.logSendMouse(InputLogger.SEND_BUTTON, MouseButtonPacket.BUTTON_RIGHT, 0, 0);
+        mouseSink.sendMouseButtonUp(MouseButtonPacket.BUTTON_RIGHT);
+    }
+
+    private void beginDragTracking(MotionEvent event) {
+        // The press that turns the left button on defines the click anchor. A
+        // second device pressing while the button is already down must not
+        // re-anchor an in-progress drag.
+        if (!leftButtonDown) {
+            dragAnchorRawX = event.getRawX();
+            dragAnchorRawY = event.getRawY();
+            dragThresholdExceeded = false;
+        }
+    }
+
+    private void updateCursorDuringPress(MotionEvent event) {
+        // Suppress hand tremor while the left button is held so a tap does not
+        // become a drag on the host. Once the slop is exceeded, keep forwarding
+        // movement (including movement back inside the slop) until release.
+        if (!leftButtonDown || dragThresholdExceeded) {
+            updateCursor(event);
+            return;
+        }
+
+        float dx = event.getRawX() - dragAnchorRawX;
+        float dy = event.getRawY() - dragAnchorRawY;
+        if (dx * dx + dy * dy > (float) touchSlop * touchSlop) {
+            dragThresholdExceeded = true;
+            updateCursor(event);
+        }
+    }
+
+    private void resetDragTrackingIfReleased() {
+        if (!leftButtonDown) {
+            dragThresholdExceeded = false;
+        }
     }
 
     private boolean handleScroll(MotionEvent event) {

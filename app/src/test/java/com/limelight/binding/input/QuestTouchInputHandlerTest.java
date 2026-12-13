@@ -3,10 +3,10 @@ package com.limelight.binding.input;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 
 import com.limelight.nvstream.input.MouseButtonPacket;
 
@@ -17,6 +17,8 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 
+import java.util.concurrent.TimeUnit;
+
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 34, manifest = Config.NONE)
 public class QuestTouchInputHandlerTest {
@@ -24,12 +26,14 @@ public class QuestTouchInputHandlerTest {
 
     private RecordingSink sink;
     private QuestTouchInputHandler handler;
+    private int touchSlop;
 
     @Before
     public void setUp() {
         View view = new View(RuntimeEnvironment.getApplication());
         view.layout(0, 0, 1920, 1080);
 
+        touchSlop = ViewConfiguration.get(view.getContext()).getScaledTouchSlop();
         sink = new RecordingSink();
         handler = new QuestTouchInputHandler(sink, view);
     }
@@ -49,19 +53,83 @@ public class QuestTouchInputHandlerTest {
 
     @Test
     public void triggerMapsToImmediateLeftButtonAndDrag() {
+        float dragX = 10 + touchSlop + 20;
         MotionEvent down = pointerEvent(MotionEvent.ACTION_DOWN, 1, 0,
                 InputDevice.SOURCE_TOUCHSCREEN, MotionEvent.BUTTON_PRIMARY, 10f, 20f);
         MotionEvent move = pointerEvent(MotionEvent.ACTION_MOVE, 1, 0,
-                InputDevice.SOURCE_TOUCHSCREEN, MotionEvent.BUTTON_PRIMARY, 30f, 40f);
+                InputDevice.SOURCE_TOUCHSCREEN, MotionEvent.BUTTON_PRIMARY, dragX, 20f);
         MotionEvent up = pointerEvent(MotionEvent.ACTION_UP, 1, 0,
-                InputDevice.SOURCE_TOUCHSCREEN, 0, 30f, 40f);
+                InputDevice.SOURCE_TOUCHSCREEN, 0, dragX, 20f);
 
         assertTrue(handler.handleMotionEvent(down));
         assertTrue(sink.leftDown);
         assertTrue(handler.handleMotionEvent(move));
-        assertEquals(30, sink.lastX);
+        assertEquals(Math.round(dragX), sink.lastX);
         assertTrue(handler.handleMotionEvent(up));
         assertFalse(sink.leftDown);
+    }
+
+    @Test
+    public void tapWithinTouchSlopKeepsCursorAtPressPoint() {
+        float jitter = touchSlop / 3f;
+        MotionEvent down = pointerEvent(MotionEvent.ACTION_DOWN, 1, 0,
+                InputDevice.SOURCE_TOUCHSCREEN, MotionEvent.BUTTON_PRIMARY, 100f, 200f);
+        MotionEvent move = pointerEvent(MotionEvent.ACTION_MOVE, 1, 0,
+                InputDevice.SOURCE_TOUCHSCREEN, MotionEvent.BUTTON_PRIMARY, 100f + jitter, 200f + jitter);
+        MotionEvent up = pointerEvent(MotionEvent.ACTION_UP, 1, 0,
+                InputDevice.SOURCE_TOUCHSCREEN, 0, 100f + jitter, 200f + jitter);
+
+        assertTrue(handler.handleMotionEvent(down));
+        assertEquals(100, sink.lastX);
+        assertTrue(handler.handleMotionEvent(move));
+        assertEquals(100, sink.lastX);
+        assertEquals(200, sink.lastY);
+        assertTrue(handler.handleMotionEvent(up));
+        assertFalse(sink.leftDown);
+        assertEquals(100, sink.lastX);
+    }
+
+    @Test
+    public void moveBeyondTouchSlopStartsDrag() {
+        float dragX = 100 + touchSlop + 5;
+        MotionEvent down = pointerEvent(MotionEvent.ACTION_DOWN, 1, 0,
+                InputDevice.SOURCE_TOUCHSCREEN, MotionEvent.BUTTON_PRIMARY, 100f, 200f);
+        MotionEvent move = pointerEvent(MotionEvent.ACTION_MOVE, 1, 0,
+                InputDevice.SOURCE_TOUCHSCREEN, MotionEvent.BUTTON_PRIMARY, dragX, 200f);
+
+        assertTrue(handler.handleMotionEvent(down));
+        assertTrue(handler.handleMotionEvent(move));
+        assertEquals(Math.round(dragX), sink.lastX);
+    }
+
+    @Test
+    public void dragKeepsForwardingAfterReturningWithinTouchSlop() {
+        float dragX = 100 + touchSlop + 5;
+        MotionEvent down = pointerEvent(MotionEvent.ACTION_DOWN, 1, 0,
+                InputDevice.SOURCE_TOUCHSCREEN, MotionEvent.BUTTON_PRIMARY, 100f, 200f);
+        MotionEvent drag = pointerEvent(MotionEvent.ACTION_MOVE, 1, 0,
+                InputDevice.SOURCE_TOUCHSCREEN, MotionEvent.BUTTON_PRIMARY, dragX, 200f);
+        MotionEvent back = pointerEvent(MotionEvent.ACTION_MOVE, 1, 0,
+                InputDevice.SOURCE_TOUCHSCREEN, MotionEvent.BUTTON_PRIMARY, 101f, 201f);
+
+        assertTrue(handler.handleMotionEvent(down));
+        assertTrue(handler.handleMotionEvent(drag));
+        assertTrue(handler.handleMotionEvent(back));
+        assertEquals(101, sink.lastX);
+        assertEquals(201, sink.lastY);
+    }
+
+    @Test
+    public void hoverMoveDuringPressWithinTouchSlopIsSuppressed() {
+        MotionEvent down = pointerEvent(MotionEvent.ACTION_DOWN, 1, 0,
+                InputDevice.SOURCE_TOUCHSCREEN, MotionEvent.BUTTON_PRIMARY, 100f, 200f);
+        MotionEvent hover = pointerEvent(MotionEvent.ACTION_HOVER_MOVE, 1, 0,
+                InputDevice.SOURCE_TOUCHSCREEN, 0, 101f, 201f);
+
+        assertTrue(handler.handleMotionEvent(down));
+        assertTrue(handler.handleMotionEvent(hover));
+        assertEquals(100, sink.lastX);
+        assertEquals(200, sink.lastY);
     }
 
     @Test
@@ -138,6 +206,72 @@ public class QuestTouchInputHandlerTest {
         assertFalse(handler.handleMotionEvent(event));
     }
 
+    @Test
+    public void longPressInPlaceSendsRightClick() {
+        MotionEvent down = pointerEvent(MotionEvent.ACTION_DOWN, 1, 0,
+                InputDevice.SOURCE_TOUCHSCREEN, MotionEvent.BUTTON_PRIMARY, 100f, 200f);
+        MotionEvent up = pointerEvent(MotionEvent.ACTION_UP, 1, 0,
+                InputDevice.SOURCE_TOUCHSCREEN, 0, 100f, 200f);
+
+        assertTrue(handler.handleMotionEvent(down));
+        assertTrue(sink.leftDown);
+
+        RuntimeEnvironment.getMasterScheduler().advanceBy(700, TimeUnit.MILLISECONDS);
+
+        assertFalse(sink.leftDown);
+        assertTrue(sink.rightDown);
+
+        assertTrue(handler.handleMotionEvent(up));
+        assertFalse(sink.rightDown);
+    }
+
+    @Test
+    public void movingBeyondLongPressDistanceKeepsLeftClick() {
+        MotionEvent down = pointerEvent(MotionEvent.ACTION_DOWN, 1, 0,
+                InputDevice.SOURCE_TOUCHSCREEN, MotionEvent.BUTTON_PRIMARY, 100f, 200f);
+        MotionEvent drag = pointerEvent(MotionEvent.ACTION_MOVE, 1, 0,
+                InputDevice.SOURCE_TOUCHSCREEN, MotionEvent.BUTTON_PRIMARY, 140f, 200f);
+
+        assertTrue(handler.handleMotionEvent(down));
+        assertTrue(handler.handleMotionEvent(drag));
+
+        RuntimeEnvironment.getMasterScheduler().advanceBy(700, TimeUnit.MILLISECONDS);
+
+        assertTrue(sink.leftDown);
+        assertFalse(sink.rightDown);
+    }
+
+    @Test
+    public void movementAfterLongPressIsIgnored() {
+        MotionEvent down = pointerEvent(MotionEvent.ACTION_DOWN, 1, 0,
+                InputDevice.SOURCE_TOUCHSCREEN, MotionEvent.BUTTON_PRIMARY, 100f, 200f);
+        MotionEvent move = pointerEvent(MotionEvent.ACTION_MOVE, 1, 0,
+                InputDevice.SOURCE_TOUCHSCREEN, MotionEvent.BUTTON_PRIMARY, 300f, 400f);
+
+        assertTrue(handler.handleMotionEvent(down));
+        RuntimeEnvironment.getMasterScheduler().advanceBy(700, TimeUnit.MILLISECONDS);
+        assertTrue(sink.rightDown);
+
+        int heldX = sink.lastX;
+        int heldY = sink.lastY;
+        assertTrue(handler.handleMotionEvent(move));
+
+        assertEquals(heldX, sink.lastX);
+        assertEquals(heldY, sink.lastY);
+    }
+
+    @Test
+    public void releaseAllLiftsLongPressRightButton() {
+        handler.handleMotionEvent(pointerEvent(MotionEvent.ACTION_DOWN, 1, 0,
+                InputDevice.SOURCE_TOUCHSCREEN, MotionEvent.BUTTON_PRIMARY, 10f, 20f));
+        RuntimeEnvironment.getMasterScheduler().advanceBy(700, TimeUnit.MILLISECONDS);
+        assertTrue(sink.rightDown);
+
+        handler.releaseAll();
+
+        assertFalse(sink.rightDown);
+    }
+
     private static MotionEvent pointerEvent(int action, int pointerCount, int actionIndex,
                                            int source, int buttonState, float x, float y) {
         MotionEvent.PointerProperties[] properties = new MotionEvent.PointerProperties[pointerCount];
@@ -186,6 +320,7 @@ public class QuestTouchInputHandlerTest {
         int lastHScroll;
         boolean leftDown;
         boolean middleDown;
+        boolean rightDown;
 
         @Override
         public void sendMousePosition(short x, short y, short referenceWidth, short referenceHeight) {
@@ -203,6 +338,9 @@ public class QuestTouchInputHandlerTest {
             else if (button == MouseButtonPacket.BUTTON_MIDDLE) {
                 middleDown = true;
             }
+            else if (button == MouseButtonPacket.BUTTON_RIGHT) {
+                rightDown = true;
+            }
         }
 
         @Override
@@ -212,6 +350,9 @@ public class QuestTouchInputHandlerTest {
             }
             else if (button == MouseButtonPacket.BUTTON_MIDDLE) {
                 middleDown = false;
+            }
+            else if (button == MouseButtonPacket.BUTTON_RIGHT) {
+                rightDown = false;
             }
         }
 

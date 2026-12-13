@@ -201,6 +201,10 @@
     <string name="summary_checkbox_absolute_mouse_mode">This can make mouse acceleration behave more naturally for remote desktop usage, but it is incompatible with many games.</string>
     <string name="title_checkbox_mouse_nav_buttons">Enable back and forward mouse buttons</string>
     <string name="summary_checkbox_mouse_nav_buttons">Enabling this option may break right clicking on some buggy devices</string>
+    <string name="title_soft_keyboard_mode">Soft keyboard input mode</string>
+    <string name="summary_soft_keyboard_mode">Simulate key presses to let the host input method show candidates, or send the finished text directly. Text committed from a local IME candidate list is always sent directly.</string>
+    <string name="soft_keyboard_mode_key_events">Simulate key presses (host IME candidates)</string>
+    <string name="soft_keyboard_mode_text">Send text directly</string>
 
     <string name="category_on_screen_controls_settings">On-screen Controls Settings</string>
     <string name="title_checkbox_show_onscreen_controls">Show on-screen controls</string>
@@ -273,8 +277,11 @@
     <string name="resolution_360p">360p</string>
     <string name="resolution_480p">480p</string>
     <string name="resolution_720p">720p</string>
+    <string name="resolution_800p">800p (16:10)</string>
     <string name="resolution_1080p">1080p</string>
+    <string name="resolution_1200p">1200p (16:10)</string>
     <string name="resolution_1440p">1440p</string>
+    <string name="resolution_1600p">1600p (16:10)</string>
     <string name="resolution_4k">4K</string>
 
     <string name="fps_30">30 FPS</string>
@@ -303,4 +310,5 @@
     <string name="analogscroll_none">None (both sticks move the mouse)</string>
     <string name="analogscroll_right">Right analog stick</string>
     <string name="analogscroll_left">Left analog stick</string>
+    <string name="keyboard_toggle">Toggle keyboard</string>
 </resources>

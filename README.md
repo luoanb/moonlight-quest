@@ -6,6 +6,8 @@ A Quest-focused fork of [Moonlight Android](https://github.com/moonlight-stream/
 
 > This is an unofficial fork and is not affiliated with or endorsed by Moonlight Stream or Meta. It is distributed under the same GPLv3 license as upstream.
 
+See the [changelog](./CHANGELOG.md) for version history.
+
 ## Quest enhancements
 
 - **Quest Touch pointer input**: hovering moves the host cursor without pressing; trigger, A, and X map to left click and drag; B and Y map to right click; grip maps to middle click; the left stick scrolls with high-resolution wheel events. Hover and click share the same screen-absolute coordinate origin.
@@ -28,6 +30,7 @@ A Quest-focused fork of [Moonlight Android](https://github.com/moonlight-stream/
 - [Quest input mapping iteration](docs/new-paradigm/iterations/ITR-20261205-002-MoonlightQuest输入映射.md)
 - [Quest input mapping contract](docs/new-paradigm/contracts/app/src/main/java/com/limelight/binding/input/QuestTouchInputHandler.java.md)
 - [Headset reconnect iteration](docs/new-paradigm/iterations/ITR-20261205-003-串流回前台自动重连.md)
+- [Long-press right click iteration](docs/new-paradigm/iterations/ITR-20261212-001-长按右键与键盘状态同步.md)
 - [Stream activity contract](docs/new-paradigm/contracts/app/src/main/java/com/limelight/Game.java.md)
 
 ---
