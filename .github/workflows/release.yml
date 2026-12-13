@@ -106,7 +106,7 @@ jobs:
           cp app/build/outputs/mapping/nonRootRelease/mapping.txt dist/mapping-nonRootRelease.txt 2>/dev/null || true
           LIB_DIR="$(find app/build/intermediates/merged_native_libs/nonRootRelease -type d -name lib | head -n 1)"
           if [ -n "$LIB_DIR" ]; then cp -r "$LIB_DIR" dist/symbols; fi
-          (cd dist && sha256sum ./* > SHA256SUMS)
+          (cd dist && find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
           ls -la dist
           cat dist/SHA256SUMS
 
