@@ -1,5 +1,18 @@
 apply plugin: 'com.android.application'
 
+// CI 注入版本号；本地构建保持原有默认值。
+def injectedVersionCode = (findProperty('versionCode') ?: 317) as Integer
+def injectedVersionName = (findProperty('versionName') ?: '12.2.2').toString()
+
+// 四个签名变量齐全时才为 release 签名，否则产出 unsigned 包。
+def releaseSigning = [
+        storeFile    : System.getenv('MOONLIGHT_KEYSTORE_PATH'),
+        storePassword: System.getenv('MOONLIGHT_KEYSTORE_PASSWORD'),
+        keyAlias     : System.getenv('MOONLIGHT_KEY_ALIAS'),
+        keyPassword  : System.getenv('MOONLIGHT_KEY_PASSWORD'),
+]
+def hasReleaseSigning = releaseSigning.values().every { it != null && !it.trim().isEmpty() }
+
 android {
     ndkVersion "29.0.14206865"
 
@@ -11,8 +24,8 @@ android {
         minSdk 21
         targetSdk 36
 
-        versionName "12.2.2"
-        versionCode = 317
+        versionName injectedVersionName
+        versionCode injectedVersionCode
 
         // Generate native debug symbols to allow Google Play to symbolicate our native crashes
         ndk.debugSymbolLevel = 'FULL'
@@ -23,6 +36,17 @@ android {
     buildFeatures {
         buildConfig = true
         resValues = true
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            release {
+                storeFile file(releaseSigning.storeFile)
+                storePassword releaseSigning.storePassword
+                keyAlias releaseSigning.keyAlias
+                keyPassword releaseSigning.keyPassword
+            }
+        }
     }
 
     productFlavors {
@@ -124,6 +148,10 @@ android {
 
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 
